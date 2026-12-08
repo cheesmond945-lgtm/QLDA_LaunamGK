@@ -20,7 +20,7 @@ export default function WaiterDashboard() {
   const { tables, sessions, orders, orderDetails, dishes, reservations, updateOrderItemStatus, addToast } = useRestaurantStore();
 
   const [activeFloor, setActiveFloor] = useState<number>(1);
-  const [activeTab, setActiveTab] = useState<'ready' | 'cooking'>('ready');
+  const [activeTab, setActiveTab] = useState<'ready' | 'cooking' | 'served'>('ready');
   const [tableFilter, setTableFilter] = useState<string | null>(null);
   const [floorView, setFloorView] = useState<'3d' | '2d'>(() => {
     try { return localStorage.getItem('giakhanh_floorView') === '2d' ? '2d' : '3d'; } catch { return '3d'; }
@@ -32,6 +32,12 @@ export default function WaiterDashboard() {
   const readyItems = orderDetails.filter(od => od.Trang_thai_mon === OrderItemStatus.DA_HOAN_THANH);
   const cookingItems = orderDetails.filter(
     od => od.Trang_thai_mon === OrderItemStatus.DANG_CHE_BIEN || od.Trang_thai_mon === OrderItemStatus.DANG_CHO
+  );
+
+  // Dishes already brought to the table today (kept visible so the waiter can look back)
+  const todayKey = new Date().toDateString();
+  const servedItems = orderDetails.filter(
+    od => od.Trang_thai_mon === OrderItemStatus.DA_PHUC_VU && new Date(od.Thoi_gian_dat).toDateString() === todayKey
   );
 
   // Group lines by table, oldest first (the table that has waited longest is served first)
@@ -52,9 +58,10 @@ export default function WaiterDashboard() {
 
   const readyByTable = groupByTable(readyItems);
   const readyTables = new Set(readyByTable.map(g => g.table));
-  const shownGroups = groupByTable(activeTab === 'ready' ? readyItems : cookingItems).filter(
-    g => !tableFilter || g.table === tableFilter
-  );
+  const tabItems = activeTab === 'ready' ? readyItems : activeTab === 'cooking' ? cookingItems : servedItems;
+  const shownGroups = groupByTable(tabItems)
+    .filter(g => !tableFilter || g.table === tableFilter)
+    .sort((a, b) => (activeTab === 'served' ? b.oldest.localeCompare(a.oldest) : 0)); // served: newest first
 
   const serve = async (lines: typeof orderDetails, table: string) => {
     const results = await Promise.all(
@@ -159,7 +166,7 @@ export default function WaiterDashboard() {
           </button>
         ) : (
           <span className={`shrink-0 h-7 px-2.5 rounded-full border text-[11.5px] font-medium inline-flex items-center gap-1 ${ITEM_STATUS[line.Trang_thai_mon].chip}`}>
-            {cooking ? <Flame size={12} /> : <Clock size={12} />} {ITEM_STATUS[line.Trang_thai_mon].label}
+            {cooking ? <Flame size={12} /> : line.Trang_thai_mon === OrderItemStatus.DA_PHUC_VU ? <Check size={12} /> : <Clock size={12} />} {ITEM_STATUS[line.Trang_thai_mon].label}
           </span>
         )}
       </li>
@@ -193,13 +200,14 @@ export default function WaiterDashboard() {
               {([
                 ['ready', 'Cần bưng', readyItems.length],
                 ['cooking', 'Đang làm', cookingItems.length],
+                ['served', 'Đã bưng', servedItems.length],
               ] as const).map(([k, l, n]) => (
                 <button
                   key={k}
                   role="tab"
                   aria-selected={activeTab === k}
                   onClick={() => setActiveTab(k)}
-                  className={`h-9 px-4 rounded-full text-[13px] cursor-pointer whitespace-nowrap transition inline-flex items-center gap-1.5 ${
+                  className={`h-9 px-3 rounded-full text-[13px] cursor-pointer whitespace-nowrap transition inline-flex items-center gap-1.5 ${
                     activeTab === k ? 'bg-white text-gray-900 font-semibold shadow-sm' : 'text-gray-600 hover:text-gray-900'
                   }`}
                 >
@@ -227,10 +235,10 @@ export default function WaiterDashboard() {
                 {activeTab === 'ready' ? <Bell size={20} className="text-gray-400" /> : <UtensilsCrossed size={20} className="text-gray-400" />}
               </div>
               <p className="font-display text-[15px] font-semibold text-gray-800">
-                {activeTab === 'ready' ? 'Chưa có món nào cần bưng' : 'Bếp đang rảnh'}
+                {activeTab === 'ready' ? 'Chưa có món nào cần bưng' : activeTab === 'served' ? 'Hôm nay chưa bưng món nào' : 'Bếp đang rảnh'}
               </p>
               <p className="text-[12px] text-gray-500 mt-0.5">
-                {tableFilter ? `Bàn ${tableFilter} không có món ở mục này.` : activeTab === 'ready' ? 'Món bếp làm xong sẽ hiện ở đây.' : 'Chưa có món nào đang chờ hoặc đang nấu.'}
+                {tableFilter ? `Bàn ${tableFilter} không có món ở mục này.` : activeTab === 'ready' ? 'Món bếp làm xong sẽ hiện ở đây.' : activeTab === 'served' ? 'Món đã bưng ra bàn trong ngày sẽ hiện ở đây.' : 'Chưa có món nào đang chờ hoặc đang nấu.'}
               </p>
             </div>
           ) : (
