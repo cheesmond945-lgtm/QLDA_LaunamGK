@@ -79,7 +79,7 @@ export default function KitchenKanban() {
   const COLUMNS = [
     { id: 'col-pending', status: OrderItemStatus.DANG_CHO, title: 'Chờ bếp', items: pendingItems, empty: 'Chưa có món mới.', actions: true },
     { id: 'col-cooking', status: OrderItemStatus.DANG_CHE_BIEN, title: 'Đang nấu', items: cookingItems, empty: 'Không có món nào đang nấu.', actions: true },
-    { id: 'col-completed', status: OrderItemStatus.DA_HOAN_THANH, title: 'Chờ bưng', items: completedItems, empty: 'Món nấu xong sẽ chờ phục vụ bưng ở đây.', actions: false },
+    { id: 'col-completed', status: OrderItemStatus.DA_HOAN_THANH, title: 'Chờ lên món', items: completedItems, empty: 'Món nấu xong chờ phục vụ lên món ở đây.', actions: false },
     { id: 'col-served', status: OrderItemStatus.DA_PHUC_VU, title: 'Đã lên món hôm nay', items: servedToday, empty: 'Hôm nay chưa lên món nào.', actions: false },
   ];
 
@@ -90,7 +90,7 @@ export default function KitchenKanban() {
         <div className="mr-auto">
           <h2 className="font-display text-xl font-semibold text-gray-900 leading-tight">Bếp</h2>
           <p className="text-[12.5px] text-gray-500">
-            {pendingItems.length} món chờ · {cookingItems.length} đang nấu · {completedItems.length} chờ bưng
+            {pendingItems.length} món chờ · {cookingItems.length} đang nấu · {completedItems.length} chờ lên món
           </p>
         </div>
         <div className="flex items-center rounded-full bg-gray-100 p-1 gap-1" role="tablist">

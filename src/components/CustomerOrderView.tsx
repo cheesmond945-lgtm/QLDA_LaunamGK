@@ -1250,7 +1250,7 @@ export default function CustomerOrderView() {
                   const dish = dishes.find(d => d.Ma_mon === item.Ma_mon);
                   if (!dish) return null;
                   const steps = [OrderItemStatus.DANG_CHO, OrderItemStatus.DANG_CHE_BIEN, OrderItemStatus.DA_HOAN_THANH, OrderItemStatus.DA_PHUC_VU];
-                  const stepNames = ['Chờ bếp', 'Đang nấu', 'Xong', 'Đã lên món'];
+                  const stepNames = ['Chờ bếp', 'Đang nấu', 'Chờ lên món', 'Đã lên món'];
                   const stepIndex = steps.indexOf(item.Trang_thai_mon);
                   const canCancel = item.Trang_thai_mon === OrderItemStatus.DANG_CHO;
                   const isCanceled = item.Trang_thai_mon === OrderItemStatus.DA_HUY;

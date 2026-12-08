@@ -75,8 +75,8 @@ export default function WaiterDashboard() {
     const first = dishes.find(d => d.Ma_mon === lines[0].Ma_mon);
     addToast(
       lines.length === 1
-        ? `Đã bưng “${niceName(first?.Ten_mon || 'món')}” ra bàn ${table}`
-        : `Đã bưng ${lines.length} món ra bàn ${table}`,
+        ? `Đã lên món “${niceName(first?.Ten_mon || 'món')}” cho bàn ${table}`
+        : `Đã lên ${lines.length} món cho bàn ${table}`,
       'success'
     );
   };
@@ -162,7 +162,7 @@ export default function WaiterDashboard() {
             onClick={() => serve([line], table)}
             className="shrink-0 h-9 px-3 rounded-full border border-gray-200 bg-white text-[12px] font-medium text-gray-700 hover:border-emerald-300 hover:text-emerald-700 hover:bg-emerald-50 inline-flex items-center gap-1 cursor-pointer transition"
           >
-            <Check size={14} /> Đã bưng
+            <Check size={14} /> Lên món
           </button>
         ) : (
           <span className={`shrink-0 h-7 px-2.5 rounded-full border text-[11.5px] font-medium inline-flex items-center gap-1 ${ITEM_STATUS[line.Trang_thai_mon].chip}`}>
@@ -178,16 +178,16 @@ export default function WaiterDashboard() {
       {/* 1. HEADER — same language as the reception toolbar */}
       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-3 flex flex-wrap items-center gap-3">
         <div className="mr-auto">
-          <h2 className="font-display text-xl font-semibold text-gray-900 leading-tight">Bưng món</h2>
-          <p className="text-[12.5px] text-gray-500">Bếp làm xong món nào, món đó hiện ở đây kèm số bàn.</p>
+          <h2 className="font-display text-xl font-semibold text-gray-900 leading-tight">Lên món</h2>
+          <p className="text-[12.5px] text-gray-500">Bếp nấu xong món nào, món đó hiện ở đây kèm số bàn để lên món.</p>
         </div>
         <div className="flex items-center gap-1.5 text-[12px]">
           <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-red-50 text-[#C0271E] border border-red-100">
             <span className={`w-1.5 h-1.5 rounded-full bg-[#EE3124] ${readyItems.length ? 'animate-pulse' : ''}`} />
-            {readyItems.length} món chờ bưng
+            {readyItems.length} món chờ lên
           </span>
           <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-amber-50 text-amber-700 border border-amber-100">
-            <Flame size={12} /> {cookingItems.length} đang làm
+            <Flame size={12} /> {cookingItems.length} trong bếp
           </span>
         </div>
       </div>
@@ -198,9 +198,9 @@ export default function WaiterDashboard() {
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center rounded-full bg-gray-100 p-1 gap-1" role="tablist">
               {([
-                ['ready', 'Cần bưng', readyItems.length],
-                ['cooking', 'Đang làm', cookingItems.length],
-                ['served', 'Đã bưng', servedItems.length],
+                ['ready', 'Chờ lên món', readyItems.length],
+                ['cooking', 'Trong bếp', cookingItems.length],
+                ['served', 'Đã lên món', servedItems.length],
               ] as const).map(([k, l, n]) => (
                 <button
                   key={k}
@@ -235,10 +235,10 @@ export default function WaiterDashboard() {
                 {activeTab === 'ready' ? <Bell size={20} className="text-gray-400" /> : <UtensilsCrossed size={20} className="text-gray-400" />}
               </div>
               <p className="font-display text-[15px] font-semibold text-gray-800">
-                {activeTab === 'ready' ? 'Chưa có món nào cần bưng' : activeTab === 'served' ? 'Hôm nay chưa bưng món nào' : 'Bếp đang rảnh'}
+                {activeTab === 'ready' ? 'Chưa có món nào chờ lên' : activeTab === 'served' ? 'Hôm nay chưa lên món nào' : 'Bếp đang rảnh'}
               </p>
               <p className="text-[12px] text-gray-500 mt-0.5">
-                {tableFilter ? `Bàn ${tableFilter} không có món ở mục này.` : activeTab === 'ready' ? 'Món bếp làm xong sẽ hiện ở đây.' : activeTab === 'served' ? 'Món đã bưng ra bàn trong ngày sẽ hiện ở đây.' : 'Chưa có món nào đang chờ hoặc đang nấu.'}
+                {tableFilter ? `Bàn ${tableFilter} không có món ở mục này.` : activeTab === 'ready' ? 'Món bếp làm xong sẽ hiện ở đây.' : activeTab === 'served' ? 'Món đã lên cho khách trong ngày sẽ hiện ở đây.' : 'Chưa có món nào đang chờ hoặc đang nấu.'}
               </p>
             </div>
           ) : (
@@ -275,7 +275,7 @@ export default function WaiterDashboard() {
                           onClick={() => serve(g.lines, g.table)}
                           className="h-9 px-3.5 rounded-full bg-[#EE3124] hover:bg-[#C0271E] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition"
                         >
-                          <CheckCheck size={15} /> Bưng hết
+                          <CheckCheck size={15} /> Lên hết
                         </button>
                       )}
                     </header>
@@ -335,7 +335,7 @@ export default function WaiterDashboard() {
             <div className="hidden lg:block">
               <Building3D floors={floorSummaries} activeFloor={activeFloor} onSelect={setActiveFloor} />
               <p className="mt-2 text-[11.5px] text-gray-500 flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-[3px] bg-[#F3C969] border border-[#B98A2E]" /> Bàn có món chờ bưng
+                <span className="w-2.5 h-2.5 rounded-[3px] bg-[#F3C969] border border-[#B98A2E]" /> Bàn có món chờ lên
               </p>
             </div>
             <div className="min-w-0">
@@ -347,7 +347,7 @@ export default function WaiterDashboard() {
             </div>
           </div>
           <p className="text-[12px] text-gray-500">
-            Viền vàng = bàn có món chờ bưng. Bấm vào bàn để chỉ xem món của bàn đó.
+            Viền vàng = bàn có món chờ lên. Bấm vào bàn để chỉ xem món của bàn đó.
           </p>
         </section>
       </div>

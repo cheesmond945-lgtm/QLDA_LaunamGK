@@ -568,7 +568,7 @@ export const fmtElapsed = (iso: string) => {
 export const ITEM_STATUS: Record<string, { label: string; chip: string; dot: string }> = {
   [OrderItemStatus.DANG_CHO]: { label: 'Chờ bếp', chip: 'bg-gray-100 text-gray-700 border-gray-200', dot: 'bg-gray-400' },
   [OrderItemStatus.DANG_CHE_BIEN]: { label: 'Đang nấu', chip: 'bg-amber-50 text-amber-700 border-amber-100', dot: 'bg-amber-500' },
-  [OrderItemStatus.DA_HOAN_THANH]: { label: 'Chờ bưng', chip: 'bg-red-50 text-[#C0271E] border-red-100', dot: 'bg-[#EE3124]' },
+  [OrderItemStatus.DA_HOAN_THANH]: { label: 'Chờ lên món', chip: 'bg-red-50 text-[#C0271E] border-red-100', dot: 'bg-[#EE3124]' },
   [OrderItemStatus.DA_PHUC_VU]: { label: 'Đã lên món', chip: 'bg-emerald-50 text-emerald-700 border-emerald-100', dot: 'bg-emerald-500' },
   [OrderItemStatus.DA_HUY]: { label: 'Đã huỷ', chip: 'bg-gray-100 text-gray-500 border-gray-200', dot: 'bg-gray-300' },
 };
