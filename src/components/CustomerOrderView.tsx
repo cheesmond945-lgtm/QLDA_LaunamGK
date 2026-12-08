@@ -254,6 +254,11 @@ export default function CustomerOrderView() {
     );
   };
 
+  const updateCartNote = (dishId: string, notes: string) => {
+    setCart(prev => prev.map(item => (item.dishId === dishId ? { ...item, notes } : item)));
+  };
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+
   const getCartTotal = () => {
     return cart.reduce((sum, item) => {
       const dish = dishes.find(d => d.Ma_mon === item.dishId);
@@ -1143,17 +1148,46 @@ export default function CustomerOrderView() {
                   {cart.map(item => {
                     const dish = dishes.find(d => d.Ma_mon === item.dishId);
                     if (!dish) return null;
+                    const editing = editingNoteId === item.dishId;
                     return (
-                      <div key={item.dishId} className="flex gap-3 p-3">
-                        <img src={dish.Anh_mon} alt={dish.Ten_mon} className="w-16 h-16 rounded-xl object-cover shrink-0" referrerPolicy="no-referrer" />
-                        <div className="flex-1 min-w-0 flex flex-col">
-                          <p className="text-[14px] font-medium text-gray-900 leading-snug line-clamp-2">{niceName(dish.Ten_mon)}</p>
-                          {item.notes && <p className="text-[12px] text-[#B8862F] truncate">Ghi chú: {item.notes}</p>}
-                          <div className="mt-auto flex items-center justify-between pt-1">
-                            <span className="text-[14px] font-semibold text-gray-900 tabular-nums">{formatPrice(dish.Don_gia * item.quantity)}</span>
-                            {renderAddControl(item.dishId, true)}
+                      <div key={item.dishId} className="p-3">
+                        <div className="flex gap-3">
+                          <img src={dish.Anh_mon} alt={dish.Ten_mon} className="w-16 h-16 rounded-xl object-cover shrink-0" referrerPolicy="no-referrer" />
+                          <div className="flex-1 min-w-0 flex flex-col">
+                            <p className="text-[14px] font-medium text-gray-900 leading-snug line-clamp-2">{niceName(dish.Ten_mon)}</p>
+                            {!editing && (
+                              <button
+                                onClick={() => setEditingNoteId(item.dishId)}
+                                className={`self-start mt-0.5 max-w-full text-left text-[12px] truncate ${item.notes ? 'text-[#B8862F]' : 'text-gray-400'}`}
+                              >
+                                {item.notes ? `Ghi chú: ${item.notes}` : '+ Thêm ghi chú'}
+                              </button>
+                            )}
+                            <div className="mt-auto flex items-center justify-between pt-1">
+                              <span className="text-[14px] font-semibold text-gray-900 tabular-nums">{formatPrice(dish.Don_gia * item.quantity)}</span>
+                              {renderAddControl(item.dishId, true)}
+                            </div>
                           </div>
                         </div>
+                        {editing && (
+                          <div className="mt-2.5 flex items-center gap-2">
+                            <input
+                              autoFocus
+                              type="text"
+                              className="flex-1 h-10 px-3.5 rounded-xl border border-[#E9DFCF] bg-[#FBF8F3] text-[13.5px] placeholder-gray-400 focus:border-[#EE3124] focus:bg-white transition"
+                              placeholder="VD: ít cay, không hành…"
+                              value={item.notes}
+                              onChange={e => updateCartNote(item.dishId, e.target.value)}
+                              onKeyDown={e => { if (e.key === 'Enter') setEditingNoteId(null); }}
+                            />
+                            <button
+                              onClick={() => { updateCartNote(item.dishId, item.notes.trim()); setEditingNoteId(null); }}
+                              className="h-10 px-4 rounded-xl bg-gray-900 text-white text-[13px] font-medium active:scale-95 transition"
+                            >
+                              Xong
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1162,18 +1196,6 @@ export default function CustomerOrderView() {
                 <button onClick={() => setActiveStep('menu')} className="mt-3 w-full h-11 rounded-2xl border border-dashed border-[#E3D3BC] text-[14px] text-gray-600 flex items-center justify-center gap-1.5 active:bg-white">
                   <Plus size={16} /> Thêm món khác
                 </button>
-
-                <section className="mt-5">
-                  <label htmlFor="guest-cart-memo-inp" className="text-[13px] font-semibold text-gray-800">Ghi chú chung cho bếp</label>
-                  <input
-                    id="guest-cart-memo-inp"
-                    type="text"
-                    className="mt-2 w-full h-12 px-4 rounded-2xl border border-[#E9DFCF] bg-white text-[14px] placeholder-gray-400"
-                    placeholder="VD: nước lẩu ít cay, thêm chén chấm…"
-                    value={dishNotes}
-                    onChange={e => setDishNotes(e.target.value)}
-                  />
-                </section>
 
                 <section className="mt-5 rounded-3xl bg-white border border-[#F0E8DC] p-4 space-y-2 text-[14px]" id="billing-summary-block">
                   <div className="flex justify-between text-gray-600"><span>Tạm tính ({cartCount} món)</span><span className="tabular-nums">{formatPrice(getCartTotal())}</span></div>
