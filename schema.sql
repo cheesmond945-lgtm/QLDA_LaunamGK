@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS `order_details` (
   `item_status` VARCHAR(50) NOT NULL,
   `notes` TEXT,
   `ordered_at` VARCHAR(50) NOT NULL,
+  `cancel_reason` VARCHAR(255) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

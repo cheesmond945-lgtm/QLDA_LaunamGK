@@ -89,7 +89,8 @@ export function mapOrderDetailToFrontend(od: any): types.OrderDetail {
     Don_gia_tai_thoi_diem: Number(od.price_at_time),
     Trang_thai_mon: od.item_status as types.OrderItemStatus,
     Ghi_chu: od.notes,
-    Thoi_gian_dat: od.ordered_at
+    Thoi_gian_dat: od.ordered_at,
+    Ly_do_huy: od.cancel_reason || undefined
   };
 }
 

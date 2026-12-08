@@ -74,6 +74,7 @@ export interface OrderDetail {
   item_status: 'Đang chờ' | 'Đang chế biến' | 'Đã hoàn thành' | 'Đã phục vụ' | 'Đã hủy';
   notes: string;
   ordered_at: string;
+  cancel_reason?: string;
 }
 
 export interface RawMaterial {
@@ -381,6 +382,15 @@ export class Database {
       } catch (e) {
         try {
           await this.pool.query("ALTER TABLE `table_sessions` ADD COLUMN `created_by` VARCHAR(50) DEFAULT NULL");
+        } catch (_) {}
+      }
+
+      // Reason shown to the customer when the kitchen cancels a dish
+      try {
+        await this.pool.query("ALTER TABLE `order_details` ADD COLUMN IF NOT EXISTS `cancel_reason` VARCHAR(255) DEFAULT NULL");
+      } catch (e) {
+        try {
+          await this.pool.query("ALTER TABLE `order_details` ADD COLUMN `cancel_reason` VARCHAR(255) DEFAULT NULL");
         } catch (_) {}
       }
 

@@ -668,7 +668,7 @@ app.put('/api/order-details/:id/status', (req, res) => {
 
 app.post('/api/order-details/:id/cancel', (req, res) => {
   const { id } = req.params;
-  const { operatorId, operatorName } = req.body;
+  const { operatorId, operatorName, reason, markOutOfStock } = req.body;
 
   const orderDetails = db.get('order_details');
   const detailIdx = orderDetails.findIndex(od => od.id === id);
@@ -680,7 +680,18 @@ app.post('/api/order-details/:id/cancel', (req, res) => {
   }
 
   item.item_status = 'Đã hủy';
+  if (reason) item.cancel_reason = String(reason).slice(0, 255);
   db.save('order_details', orderDetails);
+
+  // Kitchen reports the dish as out of stock -> hide it from the customer menu
+  if (markOutOfStock) {
+    const dishes = db.get('dishes');
+    const dIdx = dishes.findIndex(d => d.id === item.dish_id);
+    if (dIdx !== -1 && dishes[dIdx].status === 'Còn phục vụ') {
+      dishes[dIdx].status = 'Hết món';
+      db.save('dishes', dishes);
+    }
+  }
 
   // Recalculate parent order total price and status
   const orders = db.get('orders');
@@ -708,7 +719,7 @@ app.post('/api/order-details/:id/cancel', (req, res) => {
     db.save('orders', orders);
   }
 
-  logAction(operatorId || 'guest', operatorName || 'Khách hàng', 'Hủy món ăn', `Đã hủy món ăn trong đơn ${item.order_id}: chi tiết ${item.id}`);
+  logAction(operatorId || 'guest', operatorName || 'Khách hàng', 'Hủy món ăn', `Đã hủy món ăn trong đơn ${item.order_id}: chi tiết ${item.id}${reason ? `. Lý do: ${reason}` : ''}`);
   return res.json({ success: true });
 });
 

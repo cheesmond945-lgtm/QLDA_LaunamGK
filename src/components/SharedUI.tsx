@@ -13,7 +13,8 @@ import {
   HelpCircle, 
   Users, 
   DollarSign, 
-  AlertTriangle 
+  AlertTriangle,
+  Ban
 } from 'lucide-react';
 import { TableStatus, DishStatus, OrderItemStatus } from '../types';
 
@@ -591,6 +592,7 @@ export function OrderItemRow({
   tableId,
   image,
   onStatusChange,
+  onCancel,
   showActions = true,
 }: {
   item: any;
@@ -598,6 +600,8 @@ export function OrderItemRow({
   tableId?: string;
   image?: string;
   onStatusChange?: (nextStatus: OrderItemStatus) => void;
+  /** Kitchen only: cancel a dish that has not been accepted yet (e.g. out of stock) */
+  onCancel?: () => void;
   showActions?: boolean;
   key?: any;
 }) {
@@ -645,6 +649,15 @@ export function OrderItemRow({
         >
           {next.to === OrderItemStatus.DA_HOAN_THANH ? <CheckCircle size={14} /> : <Plus size={14} />}
           {next.label}
+        </button>
+      )}
+      {showActions && onCancel && item.Trang_thai_mon === OrderItemStatus.DANG_CHO && (
+        <button
+          onClick={onCancel}
+          className="mt-1.5 w-full h-8 rounded-full text-[12px] text-[#C0271E] hover:bg-red-50 inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+        >
+          <Ban size={13} />
+          Báo hết · huỷ món
         </button>
       )}
     </div>

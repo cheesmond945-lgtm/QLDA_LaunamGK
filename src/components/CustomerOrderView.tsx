@@ -8,7 +8,7 @@ import { useRestaurantStore } from '../data/store';
 import { DishStatus, OrderItemStatus } from '../types';
 import { ITEM_STATUS } from './SharedUI';
 import AuspiciousCloud from './AuspiciousCloud';
-import { Phone, Users, Plus, Minus, ShoppingCart, Check, Clock, ChevronRight, ArrowLeft, Send, Heart, BookOpen, Trash2, Search, X, Home, Sparkles, MessageCircle, LogOut } from 'lucide-react';
+import { Phone, Users, Plus, Minus, ShoppingCart, Check, Clock, ChevronRight, ArrowLeft, Send, Heart, BookOpen, Trash2, Search, X, Home, Sparkles, MessageCircle, LogOut, Pencil } from 'lucide-react';
 
 // Circular Official Brand Logo matching the uploaded image perfectly
 const BrandLogo = ({ size = 120 }: { size?: number }) => {
@@ -147,7 +147,7 @@ export default function CustomerOrderView() {
   const [tableId, setTableId] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.split('?')[1] || '');
-    return params.get('table') || params.get('tableId') || hashParams.get('table') || hashParams.get('tableId') || 'B04';
+    return params.get('table') || params.get('tableId') || hashParams.get('table') || hashParams.get('tableId') || 'B12';
   });
   const [enteredCode, setEnteredCode] = useState('');
   const [activeStep, setActiveStep] = useState<'phone' | 'menu' | 'dish_detail' | 'cart' | 'success' | 'tracking'>('phone');
@@ -1158,9 +1158,14 @@ export default function CustomerOrderView() {
                             {!editing && (
                               <button
                                 onClick={() => setEditingNoteId(item.dishId)}
-                                className={`self-start mt-0.5 max-w-full text-left text-[12px] truncate ${item.notes ? 'text-[#B8862F]' : 'text-gray-400'}`}
+                                className={`self-start mt-1.5 max-w-full inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border text-[12px] font-medium active:scale-95 transition ${
+                                  item.notes
+                                    ? 'bg-[#FFF7E8] border-[#EBD3A6] text-[#8A6420]'
+                                    : 'bg-white border-dashed border-[#E3D3BC] text-gray-600'
+                                }`}
                               >
-                                {item.notes ? `Ghi chú: ${item.notes}` : '+ Thêm ghi chú'}
+                                <Pencil size={12} className="shrink-0" />
+                                <span className="truncate">{item.notes ? item.notes : 'Ghi chú cho bếp'}</span>
                               </button>
                             )}
                             <div className="mt-auto flex items-center justify-between pt-1">
@@ -1278,7 +1283,7 @@ export default function CustomerOrderView() {
                   const isCanceled = item.Trang_thai_mon === OrderItemStatus.DA_HUY;
                   const chip = (ITEM_STATUS[item.Trang_thai_mon] || ITEM_STATUS[OrderItemStatus.DANG_CHO]).chip + ' border';
                   return (
-                    <div key={index} className={`rounded-2xl bg-white border border-[#F0E8DC] p-3 ${isCanceled ? 'opacity-60' : ''}`}>
+                    <div key={index} className={`rounded-2xl bg-white border border-[#F0E8DC] p-3 ${isCanceled && !item.Ly_do_huy ? 'opacity-60' : ''}`}>
                       <div className="flex gap-3">
                         <img src={dish.Anh_mon} alt={dish.Ten_mon} className="w-14 h-14 rounded-xl object-cover shrink-0" referrerPolicy="no-referrer" />
                         <div className="flex-1 min-w-0">
@@ -1291,6 +1296,11 @@ export default function CustomerOrderView() {
                           <p className="text-[12.5px] text-gray-500">×{item.So_luong}{item.Ghi_chu ? ` · ${item.Ghi_chu}` : ''}</p>
                         </div>
                       </div>
+                      {isCanceled && item.Ly_do_huy && (
+                        <p className="mt-2.5 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-[12.5px] text-[#C0271E] leading-snug">
+                          {item.Ly_do_huy}. Món không tính tiền — mời quý khách chọn món khác.
+                        </p>
+                      )}
                       {!isCanceled && (
                         <>
                           <div className="mt-3 grid grid-cols-4 gap-1.5">
