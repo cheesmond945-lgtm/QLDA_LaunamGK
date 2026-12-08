@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { 
   CheckCircle, 
   AlertCircle, 
@@ -27,36 +27,37 @@ export interface ToastMessage {
 
 export function ToastContainer({ toasts = [], onRemove }: { toasts?: ToastMessage[]; onRemove: (id: string) => void }) {
   return (
-    <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3.5 max-w-sm w-full" id="toast-cabinet">
+    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2 w-[calc(100%-2.5rem)] max-w-xs pointer-events-none" id="toast-cabinet">
       {(toasts || []).map(toast => (
-        <ToastItem key={toast.id} toast={toast} onClose={() => onRemove(toast.id)} />
+        <ToastItem key={toast.id} toast={toast} onRemove={onRemove} />
       ))}
     </div>
   );
 }
 
-function ToastItem({ toast, onClose }: { toast: ToastMessage; onClose: () => void; key?: any }) {
+function ToastItem({ toast, onRemove }: { toast: ToastMessage; onRemove: (id: string) => void; key?: any }) {
+  // Keep the latest onRemove in a ref so frequent parent re-renders don't reset the timer
+  const onRemoveRef = useRef(onRemove);
+  onRemoveRef.current = onRemove;
+
   useEffect(() => {
-    const timer = setTimeout(() => {
-      onClose();
-    }, 10000); // 10s auto-dismiss
+    const timer = setTimeout(() => onRemoveRef.current(toast.id), toast.duration ?? 3500);
     return () => clearTimeout(timer);
-  }, [onClose]);
+  }, [toast.id, toast.duration]);
 
   const styles = {
-    success: { bg: 'bg-green-50 border-green-200', text: 'text-green-800', icon: <CheckCircle className="text-green-600 w-5 h-5 shrink-0" /> },
-    error: { bg: 'bg-red-50 border-red-200', text: 'text-red-800', icon: <AlertCircle className="text-[#EE3124] w-5 h-5 shrink-0" /> },
-    info: { bg: 'bg-blue-50 border-blue-200', text: 'text-blue-800', icon: <Info className="text-blue-600 w-5 h-5 shrink-0" /> }
+    success: { bar: 'bg-green-500', icon: <CheckCircle className="text-green-600 w-4 h-4 shrink-0 mt-px" /> },
+    error: { bar: 'bg-[#EE3124]', icon: <AlertCircle className="text-[#EE3124] w-4 h-4 shrink-0 mt-px" /> },
+    info: { bar: 'bg-blue-500', icon: <Info className="text-blue-600 w-4 h-4 shrink-0 mt-px" /> }
   }[toast.type];
 
   return (
-    <div className={`p-4 border rounded-2xl shadow-xl flex items-start space-x-3.5 animate-in slide-in-from-bottom-5 duration-200 ${styles.bg}`}>
+    <div className="pointer-events-auto relative w-full overflow-hidden pl-4 pr-2.5 py-2.5 bg-white border border-gray-200 rounded-xl shadow-lg flex items-start gap-2.5">
+      <span className={`absolute left-0 top-0 bottom-0 w-1 ${styles.bar}`} />
       {styles.icon}
-      <div className="flex-1 min-w-0">
-        <p className={`text-xs font-bold leading-relaxed ${styles.text}`}>{toast.message}</p>
-      </div>
-      <button onClick={onClose} className="text-gray-400 hover:text-gray-600 p-0.5 rounded-lg">
-        <X size={14} />
+      <p className="flex-1 min-w-0 text-xs font-semibold leading-snug text-gray-800">{toast.message}</p>
+      <button onClick={() => onRemove(toast.id)} className="text-gray-400 hover:text-gray-700 p-0.5 rounded-md cursor-pointer" aria-label="Đóng">
+        <X size={13} />
       </button>
     </div>
   );
@@ -146,7 +147,7 @@ export function ConfirmDialog({
             </div>
           )}
           <div>
-            <h3 className="font-display font-extrabold text-gray-900 text-sm uppercase tracking-wide">{title}</h3>
+            <h3 className="font-display font-bold text-gray-900 text-base uppercase tracking-wide">{title}</h3>
             <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">{message}</p>
           </div>
         </div>
@@ -357,108 +358,119 @@ export function FormField({
   );
 }
 
-// 10. TableCard
-export function TableCard({ 
-  table, 
-  simStatus, 
-  booking, 
-  session, 
+// 10. TableCard — 2.5D raised block
+type TableTheme = {
+  face: string;      // top surface gradient
+  side: string;      // extruded side colour (gives thickness)
+  ring: string;      // top border
+  text: string;      // main text colour
+  sub: string;       // secondary text colour
+  chair: string;     // chair fill
+  chairEmpty: string;
+  dot: string;       // status light
+  label: string;
+};
+
+function getTableTheme(simStatus: string, hasBooking: boolean): TableTheme {
+  if (simStatus === 'BOOKED' && hasBooking) {
+    return { face: 'linear-gradient(160deg,#FFFFFF 0%,#F1EAFE 100%)', side: '#B9A2E8', ring: '#D8C8F6', text: '#3B1F73', sub: '#6E55A8', chair: '#8B5CF6', chairEmpty: '#DDD0FA', dot: '#7B2CBF', label: 'Đã đặt lịch' };
+  }
+  if (simStatus === 'LOCKED_PREP') {
+    return { face: 'linear-gradient(160deg,#FFFFFF 0%,#FDE8E5 100%)', side: '#EFA79F', ring: '#F7C9C3', text: '#8A1C14', sub: '#B54B40', chair: '#EE3124', chairEmpty: '#F8CFCA', dot: '#EE3124', label: 'Đã khóa đặt' };
+  }
+  if (simStatus === TableStatus.CO_KHACH) {
+    return { face: 'linear-gradient(160deg,#FF5A45 0%,#E52A1C 100%)', side: '#A81E14', ring: '#FF7A69', text: '#FFFFFF', sub: '#FFE1DC', chair: '#FFE7A8', chairEmpty: '#FFB3A8', dot: '#FFFFFF', label: 'Có khách' };
+  }
+  if (simStatus === TableStatus.DANG_DON) {
+    return { face: 'linear-gradient(160deg,#FFFFFF 0%,#FFEBD6 100%)', side: '#F0B27A', ring: '#F8D3AE', text: '#7C3410', sub: '#A65A26', chair: '#F59E0B', chairEmpty: '#FBD9B0', dot: '#F97316', label: 'Đang dọn' };
+  }
+  if (simStatus === TableStatus.CHUAN_BI) {
+    return { face: 'linear-gradient(160deg,#FFFFFF 0%,#FFF4C7 100%)', side: '#E3C55A', ring: '#F3E19A', text: '#6B4E06', sub: '#8F6C14', chair: '#EAB308', chairEmpty: '#F6E6A6', dot: '#EAB308', label: 'Chuẩn bị' };
+  }
+  return { face: 'linear-gradient(160deg,#FFFFFF 0%,#E6F6EC 100%)', side: '#9CD3B1', ring: '#C6E9D3', text: '#14532D', sub: '#3F7A57', chair: '#34A06A', chairEmpty: '#CDEBD8', dot: '#10B981', label: 'Trống' };
+}
+
+export function TableCard({
+  table,
+  simStatus,
+  booking,
+  session,
   muted,
-  onClick 
-}: { 
-  table: any; 
-  simStatus: string; 
-  booking?: any; 
-  session?: any; 
+  onClick
+}: {
+  table: any;
+  simStatus: string;
+  booking?: any;
+  session?: any;
   muted?: boolean;
   onClick: () => void;
 }) {
-  let cardStyle = '';
-  let badgeText = '';
-  let indicatorBulb = '';
-
-  if (simStatus === 'BOOKED' && booking) {
-    cardStyle = 'bg-indigo-50/50 border-indigo-400 text-indigo-950 hover:bg-indigo-50';
-    badgeText = `Lịch: ${booking.Gio_dat}`;
-    indicatorBulb = 'bg-[#7B2CBF] scale-[1.1] animate-pulse';
-  } else if (simStatus === 'LOCKED_PREP') {
-    cardStyle = 'bg-red-50 border-red-300 text-red-950 hover:bg-red-100/50';
-    badgeText = 'Bàn đã được đặt';
-    indicatorBulb = 'bg-red-500 scale-[1.1] animate-ping';
-  } else if (simStatus === TableStatus.CO_KHACH) {
-    cardStyle = 'bg-[#EE3124] text-white hover:bg-[#C0271E] border-[#EE3124]';
-    badgeText = 'Đang sử dụng';
-    indicatorBulb = 'bg-white block animate-pulse';
-  } else if (simStatus === TableStatus.DANG_DON) {
-    cardStyle = 'bg-orange-50/70 text-orange-950 hover:bg-orange-50 border-orange-300';
-    badgeText = 'Lau dọn';
-    indicatorBulb = 'bg-orange-500';
-  } else if (simStatus === TableStatus.CHUAN_BI) {
-    cardStyle = 'bg-yellow-50/80 text-yellow-950 hover:bg-yellow-50 border-yellow-300';
-    badgeText = 'Chuẩn bị';
-    indicatorBulb = 'bg-yellow-500';
-  } else {
-    // Normal Available state
-    cardStyle = 'bg-[#E8F5E9] hover:bg-[#C8E6C9] border-emerald-300 text-emerald-900';
-    badgeText = 'Trống';
-    indicatorBulb = 'bg-emerald-500';
-  }
-
-  // Calculate bill total if active
+  const theme = getTableTheme(simStatus, !!booking);
   const orderTotal = session && session.orderTotal ? session.orderTotal : 0;
+  const isBusy = simStatus === TableStatus.CO_KHACH;
+  const pulsing = isBusy || simStatus === 'BOOKED' || simStatus === 'LOCKED_PREP';
+
+  let body: React.ReactNode = <p className="italic opacity-80">Bàn lẩu khả dụng</p>;
+  if (simStatus === 'LOCKED_PREP') {
+    body = <p className="font-semibold">🔒 Bàn đã được đặt</p>;
+  } else if (booking) {
+    body = (
+      <>
+        <p className="font-semibold truncate">{booking.Ten_khach_hang}</p>
+        <p className="opacity-80">{booking.Gio_dat} · {booking.So_dien_thoai}</p>
+      </>
+    );
+  } else if (session) {
+    body = (
+      <>
+        <p className="font-semibold flex justify-between gap-2">
+          <span>{session.So_khach || 0} khách</span>
+          <span>Vào {new Date(session.Thoi_gian_bat_dau).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>
+        </p>
+        <p className="opacity-90">Tạm tính: <span className="font-semibold">{orderTotal.toLocaleString()}đ</span></p>
+      </>
+    );
+  }
 
   return (
     <button
       onClick={onClick}
-      className={`w-full p-4 rounded-2xl border-2 text-left h-36 flex flex-col justify-between transition-all duration-200 hover:shadow-lg cursor-pointer select-none relative ${cardStyle} ${muted ? 'opacity-40 grayscale-[25%]' : ''}`}
+      className={`table-3d group w-full text-left cursor-pointer select-none ${muted ? 'opacity-40 grayscale-[25%]' : ''}`}
+      style={{ ['--side' as any]: theme.side }}
       id={`table-trigger-${table.Ma_ban}`}
+      title={`Bàn ${table.Ma_ban} · ${table.Suc_chua} ghế · ${theme.label}`}
     >
-      <div className="flex justify-between items-start w-full">
-        <div>
-          <h4 className="font-display font-black text-base tracking-tight leading-none block">{table.Ma_ban}</h4>
-          <span className={`text-[8px] font-bold block mt-1 px-1.5 py-0.5 rounded uppercase font-mono tracking-wider border max-w-fit ${
-            simStatus === TableStatus.CO_KHACH
-              ? 'bg-white/20 border-white/40 text-white'
-              : 'bg-black/5 border-black/10 text-gray-500'
-          }`}>
-            Sức chứa: {table.Suc_chua} ghế
+      <div
+        className="relative rounded-2xl px-3.5 pt-3 pb-2.5 h-[128px] flex flex-col"
+        style={{ background: theme.face, boxShadow: `inset 0 0 0 1px ${theme.ring}, inset 0 1px 0 rgb(255 255 255 / 0.7)`, color: theme.text }}
+      >
+        <div className="flex items-start justify-between">
+          <div className="flex items-center gap-2">
+            <h4 className="font-display text-[22px] font-bold leading-none">{table.Ma_ban}</h4>
+            <span
+              className="inline-block px-2 py-0.5 rounded-full text-[10.5px] font-medium whitespace-nowrap"
+              style={{ background: isBusy ? 'rgb(255 255 255 / 0.2)' : 'rgb(0 0 0 / 0.05)', color: theme.sub }}
+            >
+              {table.Suc_chua} ghế
+            </span>
+          </div>
+          <span className="relative flex w-2.5 h-2.5 mt-1">
+            {pulsing && <span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: theme.dot }} />}
+            <span className="relative w-2.5 h-2.5 rounded-full" style={{ background: theme.dot, boxShadow: `0 0 0 2px ${isBusy ? 'rgb(255 255 255 / 0.25)' : 'white'}` }} />
           </span>
         </div>
 
-        <div className="flex items-center shrink-0">
-          <span className={`w-2.5 h-2.5 rounded-full ring-2 ring-white/10 ${indicatorBulb}`}></span>
+        <div className="flex-1 min-h-0 flex flex-col justify-center text-[11.5px] leading-snug space-y-0.5" style={{ color: theme.sub }}>
+          {body}
         </div>
-      </div>
 
-      <div className="my-1 truncate text-[10px] leading-relaxed">
-        {simStatus === 'LOCKED_PREP' ? (
-          <div>
-            <p className="font-bold text-red-700">🔒 Bàn đã được đặt</p>
-          </div>
-        ) : booking ? (
-          <div>
-            <p className="font-bold truncate">Khách: {booking.Ten_khach_hang}</p>
-            <p className="font-mono text-[9px] opacity-75">{booking.So_dien_thoai}</p>
-          </div>
-        ) : session ? (
-          <div className="space-y-1">
-            <div className="flex justify-between font-bold">
-              <span>Khách: {session.So_khach || 4} người</span>
-              <span>Vào: {new Date(session.Thoi_gian_bat_dau).toLocaleTimeString('vi-VN', {hour: '2-digit', minute:'2-digit'})}</span>
-            </div>
-            <div className="flex justify-between items-center text-[10px] mt-0.5">
-              <span className="opacity-90 truncate">Mã: {session.Ma_phien_code}</span>
-              <span className="font-mono font-black">Tạm tính: {orderTotal.toLocaleString()}đ</span>
-            </div>
-          </div>
-        ) : (
-          <p className="font-sans italic opacity-75 font-semibold">Bàn lẩu khả dụng</p>
-        )}
-      </div>
-
-      <div className="border-t border-black/5 pt-1 flex justify-between items-center text-[9px] font-black uppercase font-mono tracking-wider">
-        <span className="opacity-95">{badgeText}</span>
-        <span className="opacity-60 text-[8px]">Tầng {table.Tang}</span>
+        <div
+          className="pt-1.5 flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wider border-t"
+          style={{ borderColor: isBusy ? 'rgb(255 255 255 / 0.25)' : 'rgb(0 0 0 / 0.06)' }}
+        >
+          <span className="truncate">{theme.label}</span>
+          <span className="shrink-0 opacity-60 font-medium">Tầng {table.Tang}</span>
+        </div>
       </div>
     </button>
   );
@@ -527,88 +539,113 @@ export function DishCard({
   );
 }
 
-// 12. OrderItemRow
-export function OrderItemRow({ 
-  item, 
-  dishName, 
-  onStatusChange, 
-  showActions = true 
-}: { 
-  item: any; 
-  dishName: string; 
+// 12. Order-line helpers shared by the kitchen, the waiter and the customer screens
+
+/** All-caps dish names → sentence case ("KHOAI MÔN CHIÊN" → "Khoai môn chiên"). */
+export const niceDishName = (name: string) => {
+  if (!name) return '';
+  const letters = name.replace(/[^A-Za-zÀ-ỹ]/g, '');
+  if (letters && letters === letters.toUpperCase()) {
+    const lower = name.toLowerCase();
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  }
+  return name;
+};
+
+/** "vừa xong", "12 phút", "1 giờ 05", "08/12 19:30" */
+export const fmtElapsed = (iso: string) => {
+  const t = new Date(iso).getTime();
+  if (isNaN(t)) return '';
+  const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  if (m < 1) return 'vừa xong';
+  if (m < 60) return `${m} phút`;
+  if (m < 12 * 60) return `${Math.floor(m / 60)} giờ ${String(m % 60).padStart(2, '0')}`;
+  const d = new Date(t);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+/** One colour + wording per dish status, used everywhere the status is shown. */
+export const ITEM_STATUS: Record<string, { label: string; chip: string; dot: string }> = {
+  [OrderItemStatus.DANG_CHO]: { label: 'Chờ bếp', chip: 'bg-gray-100 text-gray-700 border-gray-200', dot: 'bg-gray-400' },
+  [OrderItemStatus.DANG_CHE_BIEN]: { label: 'Đang nấu', chip: 'bg-amber-50 text-amber-700 border-amber-100', dot: 'bg-amber-500' },
+  [OrderItemStatus.DA_HOAN_THANH]: { label: 'Chờ bưng', chip: 'bg-red-50 text-[#C0271E] border-red-100', dot: 'bg-[#EE3124]' },
+  [OrderItemStatus.DA_PHUC_VU]: { label: 'Đã lên món', chip: 'bg-emerald-50 text-emerald-700 border-emerald-100', dot: 'bg-emerald-500' },
+  [OrderItemStatus.DA_HUY]: { label: 'Đã huỷ', chip: 'bg-gray-100 text-gray-500 border-gray-200', dot: 'bg-gray-300' },
+};
+
+/** Table of an order line: order → session → table (falls back to the code inside the order id). */
+export const tableOfOrderLine = (
+  od: { Ma_hd_dat_mon: string },
+  orders: { Ma_hd_dat_mon: string; Ma_phien: string }[],
+  sessions: { Ma_phien: string; Ma_ban: string }[]
+) => {
+  const ord = orders.find(o => o.Ma_hd_dat_mon === od.Ma_hd_dat_mon);
+  const sess = ord && sessions.find(s => s.Ma_phien === ord.Ma_phien);
+  return sess?.Ma_ban || od.Ma_hd_dat_mon.split('_')[1] || '—';
+};
+
+// 13. OrderItemRow — a kitchen ticket
+export function OrderItemRow({
+  item,
+  dishName,
+  tableId,
+  image,
+  onStatusChange,
+  showActions = true,
+}: {
+  item: any;
+  dishName: string;
+  tableId?: string;
+  image?: string;
   onStatusChange?: (nextStatus: OrderItemStatus) => void;
   showActions?: boolean;
   key?: any;
 }) {
-  // Calculate elapsed time
   const elapsedMins = Math.floor((Date.now() - new Date(item.Thoi_gian_dat).getTime()) / 60000);
-  const isDelayed = (item.Trang_thai_mon === OrderItemStatus.DANG_CHO || item.Trang_thai_mon === OrderItemStatus.DANG_CHE_BIEN) && elapsedMins > 15;
+  const active = item.Trang_thai_mon === OrderItemStatus.DANG_CHO || item.Trang_thai_mon === OrderItemStatus.DANG_CHE_BIEN;
+  const isDelayed = active && elapsedMins > 15;
+  const next =
+    item.Trang_thai_mon === OrderItemStatus.DANG_CHO
+      ? { to: OrderItemStatus.DANG_CHE_BIEN, label: 'Nhận nấu · trừ kho', cls: 'bg-gray-900 hover:bg-black text-white' }
+      : item.Trang_thai_mon === OrderItemStatus.DANG_CHE_BIEN
+      ? { to: OrderItemStatus.DA_HOAN_THANH, label: 'Nấu xong', cls: 'bg-[#EE3124] hover:bg-[#C0271E] text-white' }
+      : null;
 
   return (
-    <div className={`p-4 bg-white border rounded-2xl shadow-xs transition duration-150 ${
-      isDelayed ? 'border-red-400 bg-red-50/20' : 'border-gray-150 hover:border-gray-200'
-    }`} id={`order-item-${item.Ma_detail_id}`}>
-      <div className="flex justify-between items-start">
-        <span className="text-xs font-black uppercase text-gray-800 bg-gray-100 px-2 py-0.5 rounded-lg border border-gray-200">
-          Bàn {item.Ma_hd_dat_mon.split('_')[1]}
-        </span>
-        <div className="text-[9px] font-mono text-gray-400 font-bold flex items-center space-x-1">
-          <Clock size={10} className={isDelayed ? 'text-[#EE3124] animate-spin' : ''} />
-          <span className={isDelayed ? 'text-[#EE3124] font-black' : ''}>{elapsedMins} phút</span>
-          {isDelayed && <span className="bg-[#EE3124] text-white px-1.5 py-0.5 rounded text-[8px] animate-pulse">TRỄ</span>}
-        </div>
-      </div>
-
-      <div className="mt-3.5 space-y-1">
-        <h4 className="font-bold text-xs text-gray-850 truncate">{dishName}</h4>
-        <div className="flex justify-between items-center text-xs pt-1">
-          <span className="text-brand-red font-mono font-bold">Số lượng: x{item.So_luong}</span>
-          <span className="font-mono text-gray-500 font-semibold">{item.Don_gia_tai_thoi_diem.toLocaleString()}đ</span>
-        </div>
-        {item.Ghi_chu && (
-          <p className="p-1.5 border-l-2 border-red-500 text-[10px] text-red-900 bg-red-50/50 mt-2 italic rounded-r-lg break-words whitespace-pre-wrap">
-            Lưu ý: {item.Ghi_chu}
-          </p>
+    <div
+      className={`rounded-xl border bg-white p-3 transition ${isDelayed ? 'border-red-300 shadow-[0_0_0_3px_rgb(238_49_36/0.08)]' : 'border-gray-200'}`}
+      id={`order-item-${item.Ma_detail_id}`}
+    >
+      <div className="flex items-start gap-2.5">
+        {image && (
+          <img src={image} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0 bg-gray-100" referrerPolicy="no-referrer" />
         )}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-display text-[15px] font-semibold text-gray-900 leading-none">{tableId || item.Ma_hd_dat_mon.split('_')[1]}</span>
+            <span className={`inline-flex items-center gap-1 text-[11px] whitespace-nowrap ${isDelayed ? 'text-[#C0271E] font-semibold' : 'text-gray-500'}`}>
+              <Clock size={11} /> {fmtElapsed(item.Thoi_gian_dat)}{isDelayed && ' · trễ'}
+            </span>
+          </div>
+          <p className="mt-1 text-[13px] font-medium text-gray-900 leading-snug">
+            <span className="text-[#EE3124] mr-1">{item.So_luong}×</span>
+            {niceDishName(dishName)}
+          </p>
+        </div>
       </div>
-
-      {showActions && onStatusChange && (
-        <div className="mt-4 pt-3 border-t border-dashed border-gray-100">
-          {item.Trang_thai_mon === OrderItemStatus.DANG_CHO && (
-            <button
-              onClick={() => onStatusChange(OrderItemStatus.DANG_CHE_BIEN)}
-              className="w-full py-2 bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-[10px] rounded-xl tracking-wider flex items-center justify-center space-x-1.5 cursor-pointer uppercase shadow-xs active:scale-95"
-            >
-              <Plus size={11} />
-              <span>Duyệt nấu / Trừ kho</span>
-            </button>
-          )}
-          {item.Trang_thai_mon === OrderItemStatus.DANG_CHE_BIEN && (
-            <button
-              onClick={() => onStatusChange(OrderItemStatus.DA_HOAN_THANH)}
-              className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-[10px] rounded-xl tracking-wider flex items-center justify-center space-x-1.5 cursor-pointer uppercase shadow-xs active:scale-95"
-            >
-              <CheckCircle size={11} />
-              <span>Hoàn thành món nấu</span>
-            </button>
-          )}
-          {item.Trang_thai_mon === OrderItemStatus.DA_HOAN_THANH && (
-            <button
-              onClick={() => onStatusChange(OrderItemStatus.DA_PHUC_VU)}
-              className="w-full py-2 bg-green-600 hover:bg-green-700 text-white font-extrabold text-[10px] rounded-xl tracking-wider flex items-center justify-center space-x-1.5 cursor-pointer uppercase shadow-xs active:scale-95"
-            >
-              <CheckCircle size={11} />
-              <span>Xác nhận đã phục vụ</span>
-            </button>
-          )}
-        </div>
+      {item.Ghi_chu && (
+        <p className="mt-2 text-[12px] text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-2 py-1 break-words whitespace-pre-wrap">
+          {item.Ghi_chu}
+        </p>
       )}
-
-      {!showActions && item.Trang_thai_mon === OrderItemStatus.DA_HOAN_THANH && (
-        <div className="mt-4 pt-3 border-t border-dashed border-gray-100 flex items-center justify-center space-x-1.5 text-cyan-700 font-extrabold text-[10px] uppercase bg-cyan-50/50 p-2 rounded-xl border border-cyan-150">
-          <Clock size={11} className="animate-pulse text-cyan-600" />
-          <span>Chờ nhân viên bưng lên</span>
-        </div>
+      {showActions && onStatusChange && next && (
+        <button
+          onClick={() => onStatusChange(next.to)}
+          className={`mt-2.5 w-full h-9 rounded-full text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition ${next.cls}`}
+        >
+          {next.to === OrderItemStatus.DA_HOAN_THANH ? <CheckCircle size={14} /> : <Plus size={14} />}
+          {next.label}
+        </button>
       )}
     </div>
   );

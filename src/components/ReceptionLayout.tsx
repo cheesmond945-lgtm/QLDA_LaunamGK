@@ -3,11 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRestaurantStore, playNotificationSound } from '../data/store';
 import { TableStatus, TableStatusLabel, OrderItemStatus } from '../types';
 import GiaKhanhLogo from './GiaKhanhLogo';
 import { TableCard } from './SharedUI';
+import Building3D, { BuildingFloor } from './Building3D';
+import FloorPlanRoom, { getTableZone } from './FloorPlanRoom';
+import Floor3DView from './Floor3DView';
 import {
   Search,
   Calendar,
@@ -34,7 +37,9 @@ import {
   BookOpen,
   FileText,
   Trash2,
-  Ban
+  Ban,
+  RotateCcw,
+  History
 } from 'lucide-react';
 
 export default function ReceptionLayout() {
@@ -50,12 +55,16 @@ export default function ReceptionLayout() {
     updateReservationStatus,
     setTableStatusManual,
     startTableSession,
+    addToast,
     closeSessionAndPay,
     selectedTableId,
     setSelectedTableId,
   } = useRestaurantStore();
 
   const [activeFloor, setActiveFloor] = useState<number>(1);
+  const [floorView, setFloorView] = useState<'3d' | '2d'>(() => {
+    try { return localStorage.getItem('giakhanh_floorView') === '2d' ? '2d' : '3d'; } catch { return '3d'; }
+  });
   const [searchQuery, setSearchQuery] = useState('');
 
   const BOOKING_OPEN_HOUR = 10;
@@ -133,6 +142,8 @@ export default function ReceptionLayout() {
 
   // Center Modal states for booking & session setup
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [freeTab, setFreeTab] = useState<'now' | 'book'>('now');
+  useEffect(() => { if (isModalOpen) setFreeTab('now'); }, [isModalOpen, selectedTableId]);
   const [showClosingConfirm, setShowClosingConfirm] = useState(false);
   const [bookName, setBookName] = useState('');
   const [bookPhone, setBookPhone] = useState('');
@@ -151,6 +162,9 @@ export default function ReceptionLayout() {
   const [autoCancelInfo, setAutoCancelInfo] = useState<string | null>(null);
   const [tablesBeingCleaned, setTablesBeingCleaned] = useState<string[]>([]);
   const [selectedHistorySession, setSelectedHistorySession] = useState<string | null>(null);
+  // One toolbar drives the whole page: the page tab decides whether we show the map or the history
+  const [pageTab, setPageTab] = useState<'map' | 'history'>('map');
+  const [histTab, setHistTab] = useState<'active' | 'completed' | 'cancelled'>('completed');
   // Cancel reservation confirmation state
   const [showCancelBookingConfirm, setShowCancelBookingConfirm] = useState(false);
   const [cancelTargetBookingId, setCancelTargetBookingId] = useState<string | null>(null);
@@ -240,8 +254,37 @@ export default function ReceptionLayout() {
     return false;
   };
 
+  // Session occupying a table at the viewed moment (past: from real start/end times; otherwise the live session)
+  const getSessionAtView = (tableId: string) => {
+    if (viewMode !== 'PAST') return sessions.find(s => s.Ma_ban === tableId && s.Trang_thai === 'active');
+    const at = new Date(`${selectedCalendarDate}T${selectedCalendarTime || '00:00'}:00`).getTime();
+    if (isNaN(at)) return undefined;
+    // compare at minute precision; a session always occupies at least the minute it started in
+    const atMin = Math.floor(at / 60000);
+    return sessions.find(s => {
+      if (s.Ma_ban !== tableId) return false;
+      const startMin = Math.floor(new Date(s.Thoi_gian_bat_dau).getTime() / 60000);
+      const endRaw = s.Thoi_gian_ket_thuc ? new Date(s.Thoi_gian_ket_thuc).getTime() : Date.now();
+      const endMin = Math.max(Math.ceil(endRaw / 60000), startMin + 1);
+      return startMin <= atMin && atMin < endMin;
+    });
+  };
+
+  const sessionBillTotal = (maPhien: string) => {
+    let cost = 0;
+    orders.filter(o => o.Ma_phien === maPhien).forEach(ord => {
+      orderDetails
+        .filter(od => od.Ma_hd_dat_mon === ord.Ma_hd_dat_mon && od.Trang_thai_mon !== OrderItemStatus.DA_HUY)
+        .forEach(det => { cost += det.Don_gia_tai_thoi_diem * det.So_luong; });
+    });
+    return cost;
+  };
+
   // Determine a table's temporary simulation status at the selected date & time
   const getTableSimulatedStatus = (tableId: string, baseStatus: TableStatus) => {
+    if (viewMode === 'PAST') {
+      return getSessionAtView(tableId) ? TableStatus.CO_KHACH : TableStatus.TRONG;
+    }
     const booking = findTableBookingAtSelectedTime(tableId);
     if (booking) {
       return 'BOOKED'; // Custom state indicating active pre-booked
@@ -486,6 +529,14 @@ export default function ReceptionLayout() {
 
   // Table click event opens the centered modal
   const handleTableClick = (tableId: string) => {
+    if (viewMode === 'PAST') {
+      const sess = getSessionAtView(tableId);
+      setPageTab('history');
+      setHistTab('completed');
+      setSearchQuery(tableId);
+      setSelectedHistorySession(sess ? sess.Ma_phien : null);
+      return;
+    }
     setSelectedTableId(tableId);
     setShowClosingConfirm(false);
     setShowCallConfirm(false);
@@ -510,6 +561,18 @@ export default function ReceptionLayout() {
   };
 
   const simStats = getSimulatedStats();
+
+  // Per-floor summaries for the 3D building overview
+  const floorSummaries: BuildingFloor[] = [1, 2, 3, 4].map(floor => ({
+    floor,
+    tables: tables
+      .filter(t => t.Tang === floor)
+      .map(t => ({
+        id: t.Ma_ban,
+        status: getTableSimulatedStatus(t.Ma_ban, t.Trang_thai),
+        matched: !!searchQuery.trim() && isSearchMatchedTable(t.Ma_ban),
+      })),
+  }));
 
   const getTableActiveSessionCost = (tableId: string) => {
     const session = sessions.find(s => s.Ma_ban === tableId && s.Trang_thai === 'active');
@@ -771,960 +834,837 @@ export default function ReceptionLayout() {
   return (
     <div className="space-y-6 text-sm" id="receptionist-canvas">
 
-      {/* 1. Header with custom visual identity logo & legends block */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col md:flex-row items-stretch overflow-hidden" id="reception-header-wrap">
-        {/* Yellow-on-Red Traditional Brand Accent Box */}
-        <div className="bg-[#EE3124] p-5 flex items-center justify-center shrink-0 w-full md:w-28 text-white">
-          <GiaKhanhLogo size={70} className="shadow-none border-0" />
-        </div>
-
-        {/* Inside info content */}
-        <div className="flex-1 p-6 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-6">
-          <div className="space-y-1.5">
-            <h2 className="text-xl font-sans font-extrabold text-gray-900 tracking-tight flex items-center space-x-2">
-              <Compass size={22} className="text-[#EE3124] animate-spin-slow" />
-              <span>Sơ Đồ Bàn - Chi Nhánh Gia Khánh</span>
-            </h2>
-
-            {/* Color Legends Legend Row */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-gray-500 font-medium">
-              <span className="flex items-center space-x-1.5">
-                <span className="w-3 h-3 rounded-full bg-emerald-500 border border-emerald-600 block"></span>
-                <span>Trống ({simStats.trong})</span>
-              </span>
-              <span className="flex items-center space-x-1.5">
-                <span className="w-3 h-3 rounded-full bg-[#7B2CBF] border border-indigo-700 block animate-pulse"></span>
-                <span>Đặt trước ({simStats.dat_truoc})</span>
-              </span>
-              <span className="flex items-center space-x-1.5">
-                <span className="w-3 h-3 rounded-full bg-[#EE3124] border border-[#d6281e] block"></span>
-                <span>Có khách ({simStats.phục_vụ})</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Configuration and Date/Time selector: THỜI ĐIỂM XEM SƠ ĐỒ */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full xl:w-auto">
-            <div className="w-full sm:w-auto">
-              <div className="text-xs font-black uppercase text-gray-600 mb-1">THỜI ĐIỂM XEM SƠ ĐỒ</div>
-              <div className="flex items-center gap-3">
-                <div className="flex items-center space-x-2 bg-white border-2 border-[#EE3124] px-3 py-2 rounded-lg text-sm shadow-sm min-w-[220px]">
-                  <Calendar size={16} className="text-[#EE3124] shrink-0" />
-                  <input
-                    type="date"
-                    className="bg-transparent border-none font-extrabold text-[#EE3124] focus:outline-none cursor-pointer text-sm"
-                    value={selectedCalendarDate}
-                    min={getLocalDateValue()}
-                    onChange={e => {
-                      const val = e.target.value;
-                      if (val < getLocalDateValue()) {
-                        alert('Không được chọn ngày trong quá khứ để xem sơ đồ bàn.');
-                        return;
-                      }
-                      setSelectedCalendarDate(val);
-                      setIsViewingCurrent(false);
-                      setSelectedTableId(null);
-                    }}
-                  />
-                </div>
-
-                <div className="flex items-center space-x-2 bg-white border-2 border-gray-300 px-3 py-2 rounded-lg text-sm shadow-sm min-w-[160px]">
-                  <Clock size={16} className="text-gray-600 shrink-0" />
-                  <input
-                    type="time"
-                    className="bg-transparent border-none font-bold text-gray-700 focus:outline-none text-sm"
-                    value={selectedCalendarTime}
-                    onChange={e => {
-                      setSelectedCalendarTime(e.target.value);
-                      setIsViewingCurrent(false);
-                      setSelectedTableId(null);
-                    }}
-                  />
-                </div>
-                <button
-                  onClick={() => {
-                    const now = new Date();
-                    setSelectedCalendarDate(getLocalDateValue(now));
-                    setSelectedCalendarTime(getCurrentWorkingTimeValue());
-                    setIsViewingCurrent(true);
-                    setSelectedTableId(null);
-                  }}
-                  className="px-3 py-2 bg-[#EE3124] text-white rounded-lg text-xs font-black uppercase tracking-wider shadow-sm hover:bg-[#d6281e]"
-                >
-                  XEM HIỆN TẠI
-                </button>
-              </div>
-              <div className="mt-2 text-sm text-gray-700">
-                <span className="mr-2">Đang xem sơ đồ tại</span>
-                <span className="font-mono font-bold">{selectedCalendarTime}</span>
-                <span className="mx-2">ngày</span>
-                <span className="font-mono font-bold">{selectedCalendarDate}</span>
-              </div>
-            </div>
-
-            {/* Badges and search */}
-            <div className="flex-1 flex items-center justify-between w-full gap-4">
-              <div className="flex items-center gap-3">
-                {/* mode badge */}
-                {viewMode === 'REAL' ? (
-                  <span className="px-3 py-1 rounded-full bg-red-600 text-white text-xs font-black uppercase">REAL-TIME</span>
-                ) : viewMode === 'FUTURE' ? (
-                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-black uppercase text-white bg-gradient-to-r from-[#7B2CBF] to-[#9B5CF0] shadow-sm ring-1 ring-[#7B2CBF]/20">
-                    <BookmarkCheck size={12} className="opacity-95" />
-                    XEM THEO LỊCH
-                  </span>
-                ) : (
-                  <span className="px-3 py-1 rounded-full bg-gray-200 text-gray-700 text-xs font-black uppercase">CHẾ ĐỘ XEM LỊCH SỬ</span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 w-full md:w-auto">
-                <div className="relative flex-1 md:w-96">
-                  <Search className="absolute left-3.5 top-3.5 text-gray-400" size={16} />
-                  <input
-                    type="text"
-                    placeholder="Tra cứu SĐT, Tên, Số bàn..."
-                    className="w-full pl-10 pr-4 py-3 rounded-lg border border-gray-300 text-sm bg-white focus:bg-white font-semibold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#EE3124] focus:ring-1 focus:ring-[#EE3124]/30 shadow-sm transition"
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                  />
-                </div>
-
-                <button
-                  onClick={() => {
-                    alert(`Đã cập nhật góc nhìn sơ đồ: ${selectedCalendarDate} ${selectedCalendarTime}`);
-                  }}
-                  className="px-5 py-3 bg-[#EE3124] hover:bg-brand-red-dark text-white rounded-lg text-xs font-black uppercase tracking-widest transition shadow-md shrink-0 cursor-pointer flex items-center space-x-1"
-                >
-                  <Search size={14} />
-                  <span>TÌM KIẾM</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Unified floor tabs selector on top of layout */}
-      <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center bg-white p-2.5 rounded-xl border border-gray-200 gap-3 shadow-xs">
-        {/* Floor level tabs matching image specs */}
-        <div className="flex flex-wrap gap-1.5">
-          {[1, 2, 3, 4].map(floor => (
+      {/* 1. ONE TOOLBAR for the whole page: page tabs · time (date [+ time on the map]) · search */}
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-3 py-2.5 flex flex-wrap xl:flex-nowrap items-center gap-2.5" id="reception-header-wrap">
+        {/* page tabs */}
+        <div className="flex items-center rounded-full bg-gray-100 p-1 gap-1 shrink-0" role="tablist">
+          {([
+            ['map', 'Sơ đồ bàn'],
+            ['history', 'Lịch sử & hoá đơn'],
+          ] as const).map(([k, l]) => (
             <button
-              key={floor}
-              onClick={() => {
-                setActiveFloor(floor);
-                setSelectedTableId(null);
-              }}
-              className={`py-2 px-6 rounded-xl hover:shadow-xs transition duration-150 text-xs font-black uppercase cursor-pointer ${activeFloor === floor
-                  ? 'bg-gradient-to-r from-red-600 to-[#EE3124] text-white shadow-sm'
-                  : 'bg-gray-50 text-gray-600 border border-gray-150 hover:bg-gray-100'
-                }`}
+              key={k}
+              role="tab"
+              aria-selected={pageTab === k}
+              onClick={() => { setPageTab(k); setSelectedHistorySession(null); }}
+              className={`h-9 px-4 rounded-full text-[13px] cursor-pointer whitespace-nowrap transition ${
+                pageTab === k ? 'bg-white text-gray-900 font-semibold shadow-sm' : 'text-gray-600 hover:text-gray-900'
+              }`}
             >
-              TẦNG {floor}
+              {l}
             </button>
           ))}
         </div>
-      </div>
 
-      {/* 3. Blue-Architectural Map Grid (Full Width, No sidebar interference) */}
-      <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm relative overflow-hidden" id="architectural-blueprint-desk">
+        <div className="hidden xl:block flex-1" />
 
-        {/* Subtle background industrial grid pattern */}
-        <div className="absolute inset-0 pointer-events-none opacity-5 bg-[linear-gradient(to_right,#808080_1px,transparent_1px),linear-gradient(to_bottom,#808080_1px,transparent_1px)] bg-[size:24px_24px]"></div>
-
-        <div className="relative z-10 space-y-6">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-gray-50 p-3 rounded-xl border border-gray-200 gap-2">
-            <span className="font-sans font-extrabold text-gray-800 text-xs flex items-center space-x-1.5">
-              <MapPin size={13} className="text-[#EE3124]" />
-              <span className="uppercase text-gray-400 font-mono">Bản thiết kế mặt bằng:</span>
-              <span className="text-[#EE3124]">CHỐT BÀN LẨU TỰ ĐỘNG - TẦNG {activeFloor}</span>
+        {/* time: live / back-to-now · date · (time, map only) */}
+        <div className="flex items-center rounded-full border border-gray-200 bg-gray-50 p-1 gap-1 shrink-0" id="reception-time-control">
+          <button
+            onClick={() => {
+              setSelectedCalendarDate(getLocalDateValue(new Date()));
+              setSelectedCalendarTime(getCurrentWorkingTimeValue());
+              setIsViewingCurrent(true);
+              setSelectedTableId(null);
+            }}
+            className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12px] font-medium cursor-pointer whitespace-nowrap ${
+              viewMode === 'REAL' ? 'bg-white text-[#EE3124] border border-red-100' : 'bg-[#EE3124] text-white shadow-sm hover:bg-[#C0271E]'
+            }`}
+            title={viewMode === 'REAL' ? 'Đang xem thời điểm hiện tại' : 'Quay về thời điểm hiện tại'}
+          >
+            {viewMode === 'REAL'
+              ? <><span className="w-1.5 h-1.5 rounded-full bg-[#EE3124] animate-pulse" /> Trực tiếp</>
+              : <><RotateCcw size={13} /> Về hiện tại</>}
+          </button>
+          {viewMode !== 'REAL' && (
+            <span className={`shrink-0 inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11.5px] font-medium whitespace-nowrap ${
+              viewMode === 'FUTURE' ? 'bg-[#F1EAFE] text-[#5B33B5]' : 'bg-gray-200 text-gray-700'
+            }`}>
+              {viewMode === 'FUTURE' ? <><BookmarkCheck size={12} /> Tương lai</> : 'Quá khứ'}
             </span>
-            <span className="font-mono text-[9px] text-gray-400 font-black block tracking-widest uppercase bg-white border px-2 py-0.5 rounded">
-              LẬP SƠ ĐỒ ĐỐI XỨNG CẦU THANG BẬC TRUNG TÂM
-            </span>
-          </div>
-
-          {/* MAIN GRID WORKSPACE MAPPED PHYSICAL LAYOUT */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-6 pt-2">
-
-            {/* ROW 1: 6 Columns */}
-            {currentFloorTables.slice(0, 6).map((table, idx) => {
-              const matched = isSearchMatchedTable(table.Ma_ban);
-              const simStatus = getTableSimulatedStatus(table.Ma_ban, table.Trang_thai);
-              const booking = findTableBookingAtSelectedTime(table.Ma_ban);
-              const session = sessions.find(s => s.Ma_ban === table.Ma_ban && s.Trang_thai === 'active');
-
-              return (
-                <div key={table.Ma_ban} className={!matched ? 'opacity-30' : ''}>
-                  <TableCard
-                    table={table}
-                    simStatus={simStatus}
-                    booking={booking}
-                    session={session}
-                    muted={viewMode === 'PAST'}
-                    onClick={() => handleTableClick(table.Ma_ban)}
-                  />
-                </div>
-              );
-            })}
-
-            {/* ROW 2: Slot 7, Slot 8, Slot 9, CẦU THANG (spans col 4 & 5), Slot 10 */}
-            {currentFloorTables.slice(6, 9).map((table, idx) => {
-              const matched = isSearchMatchedTable(table.Ma_ban);
-              const simStatus = getTableSimulatedStatus(table.Ma_ban, table.Trang_thai);
-              const booking = findTableBookingAtSelectedTime(table.Ma_ban);
-              const session = sessions.find(s => s.Ma_ban === table.Ma_ban && s.Trang_thai === 'active');
-
-              return (
-                <div key={table.Ma_ban} className={!matched ? 'opacity-30' : ''}>
-                  <TableCard
-                    table={table}
-                    simStatus={simStatus}
-                    booking={booking}
-                    session={session}
-                    muted={viewMode === 'PAST'}
-                    onClick={() => handleTableClick(table.Ma_ban)}
-                  />
-                </div>
-              );
-            })}
-
-            {/* STAIRS WOODBLOCK: Covers Column 4 & 5 of Row 2 */}
-            <div className="md:col-span-2 bg-white border-2 border-dashed border-gray-300 rounded-xl p-4 flex flex-col justify-between h-32 relative overflow-hidden group hover:shadow-xs transition">
-              <div className="absolute top-0 right-0 w-12 h-12 bg-gray-50 rounded-full blur-lg"></div>
-              <div className="flex justify-between items-center pb-1 border-b border-gray-200">
-                <span className="font-sans font-black text-[10px] text-gray-800 uppercase tracking-widest flex items-center space-x-1">
-                  <Layers size={11} className="text-[#EE3124]" />
-                  <span>Cầu Thang Bộ</span>
-                </span>
-                <span className="font-mono text-[8px] font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">GIAO THÔNG ĐỨNG</span>
-              </div>
-
-              {/* Steps graphics */}
-              <div className="space-y-1.5 py-2">
-                <div className="h-1 bg-gray-150 rounded"></div>
-                <div className="h-1 bg-gray-200 rounded w-11/12 mx-auto"></div>
-                <div className="h-1 bg-gray-250 rounded w-10/12 mx-auto"></div>
-                <div className="h-1 bg-gray-300 rounded w-9/12 mx-auto"></div>
-              </div>
-
-              <div className="flex justify-between items-center text-[9px] font-bold text-gray-600">
-                <span className="flex items-center space-x-0.5">
-                  <ArrowDownLeft size={10} className="text-[#EE3124]" />
-                  <span>Lên Tầng {activeFloor === 4 ? 4 : activeFloor + 1}</span>
-                </span>
-                <span className="flex items-center space-x-0.5">
-                  <span>Xuống sảnh</span>
-                  <ArrowUpRight size={10} className="text-[#EE3124]" />
-                </span>
-              </div>
-            </div>
-
-            {/* Slot 10 (Last table of Row 2) */}
-            {currentFloorTables.slice(9, 10).map((table) => {
-              const matched = isSearchMatchedTable(table.Ma_ban);
-              const simStatus = getTableSimulatedStatus(table.Ma_ban, table.Trang_thai);
-              const booking = findTableBookingAtSelectedTime(table.Ma_ban);
-              const session = sessions.find(s => s.Ma_ban === table.Ma_ban && s.Trang_thai === 'active');
-
-              return (
-                <div key={table.Ma_ban} className={!matched ? 'opacity-30' : ''}>
-                  <TableCard
-                    table={table}
-                    simStatus={simStatus}
-                    booking={booking}
-                    session={session}
-                    muted={viewMode === 'PAST'}
-                    onClick={() => handleTableClick(table.Ma_ban)}
-                  />
-                </div>
-              );
-            })}
-
-            {/* ROW 3: Slot 11, Slot 12, Slot 13, Slot 14, and BALCONY/GREEN GARDEN (spans last 2 columns) */}
-            {currentFloorTables.slice(10, 14).map((table, idx) => {
-              const matched = isSearchMatchedTable(table.Ma_ban);
-              const simStatus = getTableSimulatedStatus(table.Ma_ban, table.Trang_thai);
-              const booking = findTableBookingAtSelectedTime(table.Ma_ban);
-              const session = sessions.find(s => s.Ma_ban === table.Ma_ban && s.Trang_thai === 'active');
-
-              return (
-                <div key={table.Ma_ban} className={!matched ? 'opacity-30' : ''}>
-                  <TableCard
-                    table={table}
-                    simStatus={simStatus}
-                    booking={booking}
-                    session={session}
-                    muted={viewMode === 'PAST'}
-                    onClick={() => handleTableClick(table.Ma_ban)}
-                  />
-                </div>
-              );
-            })}
-
-            {/* GARDEN/BALCONY BOX (CONDITIONAL): Covers Column 5 & 6 of Row 3 */}
-            {activeFloor === 1 ? (
-              <div className="md:col-span-2 bg-white border-2 border-dashed border-red-200 rounded-lg p-4 flex flex-col justify-between h-32 relative">
-                <div className="flex justify-between items-center pb-1 border-b border-red-100">
-                  <span className="font-sans font-black text-[10px] text-red-850 uppercase tracking-widest flex items-center space-x-1.5">
-                    <span className="w-2 h-2 rounded-full bg-[#EE3124] inline-block animate-ping"></span>
-                    <span>Cổng Ra Vào sảnh chính</span>
-                  </span>
-                  <span className="font-mono text-[8px] font-bold text-white bg-[#EE3124] px-1.5 py-0.5 rounded">SẢNH ĐÓN TIẾP</span>
-                </div>
-
-                <p className="text-[10px] text-gray-600 leading-relaxed font-sans font-semibold py-1">
-                  Khu vực cổng sảnh chính của nhà hàng. Vui lòng để thông thoáng lối đi để Lễ Tân tiếp đón.
-                </p>
-
-                <div className="text-[8px] text-gray-400 font-mono tracking-wider flex justify-between uppercase">
-                  <span>Lối vào chính</span>
-                  <span>Sơ đồ tầng 1</span>
-                </div>
-              </div>
-            ) : (
-              <div className="md:col-span-2 bg-white border-2 border-dashed border-gray-300 rounded-lg p-4 flex flex-col justify-between h-32 relative">
-                <div className="flex justify-between items-center pb-1 border-b border-gray-200">
-                  <span className="font-sans font-black text-[10px] text-gray-700 uppercase tracking-widest flex items-center space-x-1">
-                    <Sparkles size={11} className="text-emerald-600" />
-                    <span>Ban Công Scenic</span>
-                  </span>
-                  <span className="font-mono text-[8px] font-bold text-emerald-600 bg-emerald-55 px-1.5 py-0.5 rounded">KHU Ô CÂY XANH</span>
-                </div>
-
-                <p className="text-[10px] text-gray-400 italic py-1.5 font-sans">
-                  Không gian thoáng mát tự nhiên, phối cảnh ô xanh trang trí hài hòa.
-                </p>
-
-                <div className="text-[8px] text-gray-400 font-mono tracking-wider flex justify-between uppercase">
-                  <span>Ban công thoáng</span>
-                  <span>Không gian mở</span>
-                </div>
-              </div>
-            )}
-
-          </div>
-        </div>
-      </div>
-
-      {/* 4. RECEPTIONIST SESSIONS & DISH ORDER LOGS HISTORIC PANEL */}
-      <div className="bg-white p-6 rounded-lg border border-gray-200 shadow-sm relative overflow-hidden mt-6" id="receptionist-history-panel">
-        <div className="absolute inset-0 pointer-events-none opacity-5 bg-[linear-gradient(to_right,#808080_1px,transparent_1px),linear-gradient(to_bottom,#808080_1px,transparent_1px)] bg-[size:24px_24px]"></div>
-
-        <div className="relative z-10 space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-gray-50 p-4 border border-gray-200 gap-2 rounded-lg">
-            <div>
-              <span className="font-sans font-black text-xs text-[#EE3124] uppercase tracking-widest flex items-center space-x-1.5">
-                <BookOpen size={14} />
-                <span>📚 Lịch Sử Phiên Phục Vụ & Hồ Sơ Đặt Món Lễ Tân</span>
-              </span>
-              <p className="text-[10px] text-gray-500 mt-0.5">Sổ theo dõi trực tiếp các đơn gọi món lẩu nấm, giờ giấc và đối chiếu bill thanh toán tại quầy.</p>
-            </div>
-
-            <div className="text-[9px] text-[#EE3124] bg-red-50 border border-red-150 font-mono tracking-wider px-2 py-1 rounded font-black max-w-fit shrink-0">
-              {sessions.length} PHIÊN GHI NHẬN HÔM NAY
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Left list: Logs stream */}
-            <div className="lg:col-span-7 space-y-3">
-              <div className="flex justify-between items-center pb-2 border-b border-gray-150">
-                <span className="text-[10px] text-gray-400 font-extrabold uppercase tracking-wider block">Danh sách Phiên liên hệ</span>
-                <span className="text-[9px] text-gray-400 font-mono">Tự động cập nhật</span>
-              </div>
-
-              <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
-                {sessions.map((sess) => {
-                  const bill = (() => {
-                    let cost = 0;
-                    const sessionOrders = orders.filter(o => o.Ma_phien === sess.Ma_phien);
-                    sessionOrders.forEach(ord => {
-                      const details = orderDetails.filter(od => od.Ma_hd_dat_mon === ord.Ma_hd_dat_mon && od.Trang_thai_mon !== OrderItemStatus.DA_HUY);
-                      details.forEach(det => {
-                        cost += det.Don_gia_tai_thoi_diem * det.So_luong;
-                      });
-                    });
-                    return cost;
-                  })();
-
-                  const isSessActive = sess.Trang_thai === 'active';
-                  const isSelected = selectedHistorySession === sess.Ma_phien;
-
-                  // Format dates nicely
-                  const enterTime = new Date(sess.Thoi_gian_bat_dau).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-                  const leaveTime = sess.Thoi_gian_ket_thuc
-                    ? new Date(sess.Thoi_gian_ket_thuc).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-                    : '--:--';
-
-                  return (
-                    <div
-                      key={sess.Ma_phien}
-                      onClick={() => setSelectedHistorySession(sess.Ma_phien)}
-                      className={`p-3.5 rounded-lg border-2 text-left cursor-pointer transition flex items-center justify-between ${isSelected
-                          ? 'bg-[#EE3124]/5 border-[#EE3124] shadow-sm'
-                          : 'bg-white border-gray-200 hover:border-gray-300'
-                        }`}
-                    >
-                      <div className="space-y-1 sm:space-y-1.5 flex-1 min-w-0 pr-3">
-                        <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-                          <span className={`text-[10px] font-black uppercase font-mono px-2 py-0.5 rounded ${isSessActive
-                              ? 'bg-rose-100 text-rose-700 border border-rose-200 animate-pulse'
-                              : 'bg-gray-100 text-gray-600 border border-gray-200'
-                            }`}>
-                            BÀN {sess.Ma_ban}
-                          </span>
-
-                          <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded text-gray-500 bg-gray-50 border`}>
-                            {isSessActive ? '🔴 ONLINE' : '⚪ HỒ SƠ LƯU'}
-                          </span>
-                        </div>
-
-                        <div className="text-xs text-gray-700 leading-none">
-                          Khách hàng: <strong className="font-mono text-gray-900">{sess.Ma_phien_code || 'Khách vãng vãng'}</strong>
-                        </div>
-
-                        <div className="text-[10px] text-gray-400 font-mono flex items-center space-x-2">
-                          <span>Vào: {enterTime}</span>
-                          <span>•</span>
-                          <span>Ra: {leaveTime}</span>
-                        </div>
-                      </div>
-
-                      <div className="text-right space-y-1 shrink-0">
-                        <div className="text-[9px] text-gray-400 font-bold font-mono tracking-widest uppercase">Trị giá bill</div>
-                        <div className="text-sm font-mono font-black text-[#EE3124]">{bill.toLocaleString()}đ</div>
-                        <div className="text-[9px] text-indigo-600 font-extrabold hover:underline">Chi tiết ➔</div>
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {sessions.length === 0 && (
-                  <p className="text-center text-gray-400 italic py-10 text-xs">Chưa có phiên phục vụ nào được ghi nhận thực tế.</p>
-                )}
-              </div>
-            </div>
-
-            {/* Right component detail: Selected details */}
-            <div className="lg:col-span-5">
-              <div className="bg-gray-50/50 p-4 border border-gray-200 rounded-lg h-full min-h-[300px] flex flex-col justify-between">
-                {selectedHistorySession ? (() => {
-                  const currentSess = sessions.find(s => s.Ma_phien === selectedHistorySession);
-                  if (!currentSess) return null;
-
-                  // Calculation
-                  let cost = 0;
-                  let list: { name: string; qty: number; total: number }[] = [];
-                  const sessionOrders = orders.filter(o => o.Ma_phien === selectedHistorySession);
-                  sessionOrders.forEach(ord => {
-                    const details = orderDetails.filter(od => od.Ma_hd_dat_mon === ord.Ma_hd_dat_mon && od.Trang_thai_mon !== OrderItemStatus.DA_HUY);
-                    details.forEach(det => {
-                      const dName = dishes.find(d => d.Ma_mon === det.Ma_mon)?.Ten_mon || 'Đặc Sản Nấu Lẩu';
-                      const itemCost = det.Don_gia_tai_thoi_diem * det.So_luong;
-                      cost += itemCost;
-
-                      const exist = list.find(dl => dl.name === dName);
-                      if (exist) {
-                        exist.qty += det.So_luong;
-                        exist.total += itemCost;
-                      } else {
-                        list.push({ name: dName, qty: det.So_luong, total: itemCost });
-                      }
-                    });
-                  });
-
-                  return (
-                    <div className="space-y-4 flex-1 flex flex-col justify-between">
-                      <div className="space-y-3">
-                        {/* Header metadata */}
-                        <div className="border-b pb-3 border-gray-200">
-                          <span className="text-[8px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded font-black uppercase tracking-wider block max-w-fit">
-                            CHI TIẾT MÓN ĂN GỌI TRONG PHIÊN
-                          </span>
-                          <h4 className="font-extrabold text-[#EE3124] text-sm mt-1.5 font-mono">
-                            BÀN {currentSess.Ma_ban} • SĐT: {currentSess.Ma_phien_code}
-                          </h4>
-                          <p className="text-[9px] text-gray-400 mt-0.5 font-mono leading-relaxed">
-                            Mã phiên ID: <span className="font-bold">{currentSess.Ma_phien.slice(0, 12)}...</span>
-                          </p>
-                        </div>
-
-                        {/* List items */}
-                        <div className="space-y-2">
-                          <span className="text-[10px] text-gray-400 font-extrabold block uppercase tracking-wider">Danh sách món ăn:</span>
-                          <div className="bg-white p-3 rounded border border-gray-200 space-y-2 max-h-60 overflow-y-auto font-mono text-xs">
-                            {list.map((dl, idx) => (
-                              <div key={idx} className="flex justify-between items-center border-b border-gray-100 pb-1.5 last:border-b-0">
-                                <span className="text-gray-400 font-bold">x{dl.qty}</span>
-                                <span className="flex-1 font-bold truncate ml-2 text-gray-700 font-sans">{dl.name}</span>
-                                <span className="font-bold text-gray-950">{dl.total.toLocaleString()}đ</span>
-                              </div>
-                            ))}
-
-                            {list.length === 0 && (
-                              <p className="text-center text-gray-400 italic py-8">Chưa ghi nhận món ăn nào phát sinh.</p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Totals */}
-                      <div className="pt-4 border-t border-gray-250 mt-4 space-y-3">
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="font-bold text-gray-400 uppercase tracking-widest font-sans">TỔNG TOÀN TIỀN</span>
-                          <span className="text-lg font-mono font-black text-[#EE3124]">{cost.toLocaleString()}đ</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })() : (
-                  <div className="flex flex-col items-center justify-center text-center p-6 h-full flex-1 my-auto">
-                    <FileText size={28} className="text-gray-300 animate-pulse mb-2.5" />
-                    <span className="font-bold text-xs text-gray-650 block uppercase">Hồ Sơ Hóa Đơn Lĩnh Vực</span>
-                    <p className="text-[10px] text-gray-405 mt-1 leading-relaxed px-4">
-                      Vui lòng chọn một phiên phục vụ ở danh sách bên cạnh để đối soát các món lẩu nấm đã đặt.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 5. MAIN INTERACTIVE OVERLAY CENTER MODAL (Booking & Session Management Panel) */}
-      {isModalOpen && currentModalTable && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-[#FAF9F6] border-2 border-gray-400 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl relative animate-in fade-in zoom-in">
-
-            {/* Modal Custom header bar */}
-            <div className="bg-[#EE3124] text-white px-6 py-4 flex justify-between items-center">
-              <div className="flex items-center space-x-2">
-                <GiaKhanhLogo size={42} className="shadow-none border border-white/20 rounded-lg p-0.5 bg-white shrink-0" />
-                <div>
-                  <h3 className="font-black text-sm tracking-wide uppercase">CỬA SỔ QUẢN LÝ BÀN {currentModalTable.Ma_ban}</h3>
-                  <p className="text-[10px] text-white/80 font-mono">TẦNG {currentModalTable.Tang} • SỨC CHỨA CHUẨN {currentModalTable.Suc_chua} NGƯỜI</p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => {
-                  setIsModalOpen(false);
+          )}
+          <label className="flex items-center gap-1.5 h-8 px-3 rounded-full bg-white border border-gray-200 cursor-pointer">
+            <Calendar size={14} className="text-brand-gold shrink-0" />
+            <input
+              type="date"
+              className="bg-transparent border-none text-[13px] font-medium text-gray-800 focus:outline-none focus:shadow-none cursor-pointer"
+              value={selectedCalendarDate}
+              onChange={e => {
+                if (!e.target.value) return;
+                setSelectedCalendarDate(e.target.value);
+                setIsViewingCurrent(false);
+                setSelectedTableId(null);
+              }}
+            />
+          </label>
+          {pageTab === 'map' && (
+            <label className="flex items-center gap-1.5 h-8 px-3 rounded-full bg-white border border-gray-200 cursor-pointer">
+              <Clock size={14} className="text-brand-gold shrink-0" />
+              <input
+                type="time"
+                className="bg-transparent border-none text-[13px] font-medium text-gray-800 focus:outline-none focus:shadow-none cursor-pointer"
+                value={selectedCalendarTime}
+                onChange={e => {
+                  setSelectedCalendarTime(e.target.value);
+                  setIsViewingCurrent(false);
                   setSelectedTableId(null);
                 }}
-                className="text-white hover:bg-white/20 p-2 rounded-xl transition cursor-pointer"
+              />
+            </label>
+          )}
+        </div>
+
+        {/* one search box: filters the map AND the history */}
+        <div className="relative flex-1 xl:flex-none xl:w-72 min-w-[220px]">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
+          <input
+            type="text"
+            placeholder={pageTab === 'map' ? 'Tìm bàn, tên khách, SĐT…' : 'Tìm SĐT, tên khách, mã phiên, bàn…'}
+            className="w-full h-10 pl-10 pr-9 rounded-full border border-gray-200 text-[13px] bg-white text-gray-800 placeholder-gray-400 transition"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 flex items-center justify-center cursor-pointer"
+              title="Xoá tìm kiếm"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {viewMode === 'PAST' && pageTab === 'map' && (
+        <div className="rounded-xl bg-gray-50 border border-gray-200 px-4 py-2 text-[12.5px] text-gray-600 flex items-center gap-2">
+          <History size={14} className="text-gray-500" />
+          Đang xem sơ đồ lúc <b className="text-gray-900">{selectedCalendarTime} ngày {selectedCalendarDate.split('-').reverse().join('/')}</b> — chỉ để xem. Bấm vào bàn để mở hoá đơn của bàn đó.
+        </div>
+      )}
+
+      {pageTab === 'map' && (<>
+      {/* 2. BUILDING (pick a floor) + FLOOR PLAN (pick a table) */}
+      <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] gap-4 items-start">
+        <aside className="hidden lg:block bg-white rounded-2xl border border-gray-200 shadow-sm p-4 lg:sticky lg:top-0" id="building-3d-panel">
+          <div className="flex items-baseline justify-between mb-1">
+            <h3 className="font-display text-base font-semibold text-gray-900">Toà nhà</h3>
+            <span className="text-[11px] text-gray-500">{tables.length} bàn · 4 tầng</span>
+          </div>
+          <Building3D
+            floors={floorSummaries}
+            activeFloor={activeFloor}
+            onSelect={floor => {
+              setActiveFloor(floor);
+              setSelectedTableId(null);
+            }}
+          />
+          <div className="mt-2 pt-3 border-t border-gray-150 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px] text-gray-600">
+            {[
+              { c: '#4CC287', l: 'Trống' },
+              { c: '#F04A38', l: 'Có khách' },
+              { c: '#9B6CF6', l: 'Đặt trước' },
+              { c: '#F8A93B', l: 'Đang dọn' },
+            ].map(x => (
+              <span key={x.l} className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-[3px]" style={{ background: x.c }} />
+                {x.l}
+              </span>
+            ))}
+          </div>
+        </aside>
+
+      {/* 3. Floor plan of the selected floor */}
+      <div className="bg-white p-4 md:p-5 rounded-2xl border border-gray-200 shadow-sm relative overflow-hidden min-w-0" id="architectural-blueprint-desk">
+
+        <div className="relative z-10 space-y-4">
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <div className="flex items-center gap-3">
+              <h3 className="font-display text-xl font-semibold text-gray-900">Tầng {activeFloor}</h3>
+              <div className="flex items-center gap-1.5 text-[12px]">
+                <span className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">{simStats.trong} trống</span>
+                <span className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-red-50 text-[#C0271E] border border-red-100">{simStats.phục_vụ} có khách</span>
+                {simStats.dat_truoc > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-[#F1EAFE] text-[#5B33B5] border border-[#E2D6FB]">{simStats.dat_truoc} đặt trước</span>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+            {/* 3D / flat plan toggle */}
+            <div className="flex items-center rounded-full border border-gray-200 bg-gray-50 p-1 gap-1">
+              {([['3d', '3D'], ['2d', 'Sơ đồ phẳng']] as const).map(([k, l]) => (
+                <button
+                  key={k}
+                  onClick={() => { setFloorView(k); try { localStorage.setItem('giakhanh_floorView', k); } catch {} }}
+                  className={`h-8 px-3 rounded-full text-[12px] font-medium cursor-pointer whitespace-nowrap ${floorView === k ? 'bg-gray-900 text-white shadow-sm' : 'text-gray-600 hover:bg-white'}`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            {/* Floor switcher (compact; the only switcher on small screens) */}
+            <div className="flex items-center rounded-full border border-gray-200 bg-gray-50 p-1 gap-1">
+              {[1, 2, 3, 4].map(floor => (
+                <button
+                  key={floor}
+                  onClick={() => {
+                    setActiveFloor(floor);
+                    setSelectedTableId(null);
+                  }}
+                  className={`h-8 min-w-[64px] px-3 rounded-full text-[12px] font-medium cursor-pointer whitespace-nowrap ${
+                    activeFloor === floor ? 'bg-[#EE3124] text-white shadow-sm' : 'text-gray-600 hover:bg-white'
+                  }`}
+                >
+                  Tầng {floor}
+                </button>
+              ))}
+            </div>
+            </div>
+          </div>
+
+          {(() => {
+            const roomItems = currentFloorTables.map(table => ({
+              table,
+              simStatus: getTableSimulatedStatus(table.Ma_ban, table.Trang_thai),
+              booking: findTableBookingAtSelectedTime(table.Ma_ban),
+              session: (() => {
+                const sess = getSessionAtView(table.Ma_ban);
+                return sess ? { ...sess, orderTotal: sessionBillTotal(sess.Ma_phien) } : undefined;
+              })(),
+              matched: !!searchQuery.trim() && isSearchMatchedTable(table.Ma_ban),
+            }));
+            return floorView === '3d' ? (
+              <Floor3DView floor={activeFloor} items={roomItems} onTableClick={handleTableClick} />
+            ) : (
+              <FloorPlanRoom floor={activeFloor} items={roomItems} onTableClick={handleTableClick} />
+            );
+          })()}
+        </div>
+      </div>
+
+      </div>
+
+      </>)}
+
+      {/* 4. SESSION HISTORY — tabs (serving / completed / cancelled), driven by the shared toolbar (date + search) */}
+      {pageTab === 'history' && (() => {
+        const dayKey = (d: Date) => getLocalDateValue(d);
+        const inRange = (day: string) => day === selectedCalendarDate;
+        const q = searchQuery.trim().toLowerCase();
+        const sessionBill = (maPhien: string) => {
+          let cost = 0;
+          orders.filter(o => o.Ma_phien === maPhien).forEach(ord => {
+            orderDetails
+              .filter(od => od.Ma_hd_dat_mon === ord.Ma_hd_dat_mon && od.Trang_thai_mon !== OrderItemStatus.DA_HUY)
+              .forEach(det => { cost += det.Don_gia_tai_thoi_diem * det.So_luong; });
+          });
+          return cost;
+        };
+        const guestOf = (s: any) => s.customer_name || (s.Ma_khach_hang && customers?.find((c: any) => c.Ma_khach_hang === s.Ma_khach_hang)?.Ten_khach_hang) || '';
+        const phoneOf = (s: any) => s.customer_phone || (s.Ma_khach_hang && customers?.find((c: any) => c.Ma_khach_hang === s.Ma_khach_hang)?.So_dien_thoai) || '';
+        const matchSession = (s: any) => !q || [s.Ma_ban, s.Ma_phien, s.Ma_phien_code, guestOf(s), phoneOf(s)].some(v => String(v || '').toLowerCase().includes(q));
+        const matchBooking = (r: any) => !q || [r.Ma_ban, r.Ten_khach_hang, r.So_dien_thoai, r.Ma_dat_ban].some(v => String(v || '').toLowerCase().includes(q));
+
+        const byNewest = (a: any, b: any) => new Date(b.Thoi_gian_bat_dau).getTime() - new Date(a.Thoi_gian_bat_dau).getTime();
+        const activeList = sessions.filter(s => s.Trang_thai === 'active' && matchSession(s)).sort(byNewest);
+        const doneList = sessions
+          .filter(s => s.Trang_thai !== 'active' && inRange(dayKey(new Date(s.Thoi_gian_bat_dau))) && matchSession(s))
+          .sort(byNewest);
+        const cancelledList = reservations
+          .filter(r => String(r.Trang_thai).startsWith('Đã hủy') && inRange(r.Ngay_dat) && matchBooking(r))
+          .sort((a, b) => `${b.Ngay_dat} ${b.Gio_dat}`.localeCompare(`${a.Ngay_dat} ${a.Gio_dat}`));
+
+        const tabs = [
+          { k: 'active' as const, l: 'Đang phục vụ', n: activeList.length },
+          { k: 'completed' as const, l: 'Đã hoàn thành', n: doneList.length },
+          { k: 'cancelled' as const, l: 'Đã hủy', n: cancelledList.length },
+        ];
+        const fmtTime = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '--:--');
+        const fmtDate = (iso: string) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
+        const fmtDay = (day: string) => day.split('-').reverse().slice(0, 2).join('/');
+
+        const selected = sessions.find(s => s.Ma_phien === selectedHistorySession);
+        const selectedBooking = reservations.find(r => r.Ma_dat_ban === selectedHistorySession);
+
+        return (
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 md:p-5 space-y-4" id="receptionist-history-panel">
+            {/* header + tabs */}
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h3 className="font-display text-xl font-semibold text-gray-900">Lịch sử phiên</h3>
+                <p className="text-[12px] text-gray-500">
+                  Ngày <b className="text-gray-800">{selectedCalendarDate.split('-').reverse().join('/')}</b>
+                  {q && <> · lọc theo “<b className="text-gray-800">{searchQuery}</b>”</>}
+                  {' '}— đổi ngày và tìm kiếm ở thanh phía trên.
+                </p>
+              </div>
+              <div className="flex items-center rounded-full border border-gray-200 bg-gray-50 p-1 gap-1">
+                {tabs.map(t => (
+                  <button
+                    key={t.k}
+                    onClick={() => { setHistTab(t.k); setSelectedHistorySession(null); }}
+                    className={`h-8 px-3.5 rounded-full text-[12.5px] font-medium cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+                      histTab === t.k ? 'bg-gray-900 text-white shadow-sm' : 'text-gray-600 hover:bg-white'
+                    }`}
+                  >
+                    {t.k === 'active' && <span className="w-1.5 h-1.5 rounded-full bg-[#EE3124] animate-pulse" />}
+                    {t.l}
+                    <span className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] flex items-center justify-center ${histTab === t.k ? 'bg-white/20' : 'bg-gray-200 text-gray-700'}`}>{t.n}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* list */}
+              <div className="lg:col-span-7">
+                <div className="max-h-[420px] overflow-y-auto pr-1 space-y-2">
+                  {histTab !== 'cancelled' && (histTab === 'active' ? activeList : doneList).map(sess => {
+                    const isActive = sess.Trang_thai === 'active';
+                    const isSel = selectedHistorySession === sess.Ma_phien;
+                    const guest = guestOf(sess);
+                    const phone = phoneOf(sess);
+                    return (
+                      <button
+                        key={sess.Ma_phien}
+                        onClick={() => setSelectedHistorySession(sess.Ma_phien)}
+                        className={`w-full text-left px-4 py-3 rounded-xl border flex items-center gap-4 cursor-pointer transition ${
+                          isSel ? 'border-[#EE3124] bg-red-50/40 shadow-sm' : 'border-gray-200 bg-white hover:border-gray-300'
+                        }`}
+                      >
+                        <div className={`shrink-0 w-14 h-14 rounded-xl flex flex-col items-center justify-center ${isActive ? 'bg-[#EE3124] text-white' : 'bg-gray-100 text-gray-800'}`}>
+                          <span className="text-[10px] opacity-80 leading-none">Bàn</span>
+                          <span className="font-display text-[17px] font-semibold leading-tight">{sess.Ma_ban.replace(' (cũ)', '')}</span>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[13.5px] font-medium text-gray-900 truncate">
+                            {guest || phone || 'Khách vãng lai'}
+                            {sess.Ma_ban.endsWith('(cũ)') && <span className="ml-2 text-[10.5px] text-gray-400">(bàn cũ)</span>}
+                          </p>
+                          <p className="text-[12px] text-gray-500 truncate">
+                            {phone && guest ? `${phone} · ` : ''}Mã {sess.Ma_phien_code || sess.Ma_phien.slice(-6)}
+                          </p>
+                          <p className="text-[11.5px] text-gray-400 mt-0.5">
+                            {fmtDate(sess.Thoi_gian_bat_dau)} · {fmtTime(sess.Thoi_gian_bat_dau)} → {isActive ? 'đang ngồi' : fmtTime(sess.Thoi_gian_ket_thuc)}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="text-[15px] font-semibold text-gray-900 tabular-nums">{sessionBill(sess.Ma_phien).toLocaleString()}đ</p>
+                          <p className={`text-[11px] ${isActive ? 'text-[#EE3124]' : 'text-emerald-600'}`}>{isActive ? 'Đang phục vụ' : 'Đã thanh toán'}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                  {histTab === 'cancelled' && cancelledList.map(r => {
+                    const isSel = selectedHistorySession === r.Ma_dat_ban;
+                    return (
+                      <button
+                        key={r.Ma_dat_ban}
+                        onClick={() => setSelectedHistorySession(r.Ma_dat_ban)}
+                        className={`w-full text-left px-4 py-3 rounded-xl border flex items-center gap-4 cursor-pointer transition ${
+                          isSel ? 'border-[#EE3124] bg-red-50/40 shadow-sm' : 'border-gray-200 bg-white hover:border-gray-300'
+                        }`}
+                      >
+                        <div className="shrink-0 w-14 h-14 rounded-xl bg-gray-100 text-gray-500 flex flex-col items-center justify-center">
+                          <span className="text-[10px] leading-none">Bàn</span>
+                          <span className="font-display text-[17px] font-semibold leading-tight line-through decoration-gray-400">{r.Ma_ban.replace(' (cũ)', '')}</span>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[13.5px] font-medium text-gray-900 truncate">{r.Ten_khach_hang}</p>
+                          <p className="text-[12px] text-gray-500">{r.So_dien_thoai}</p>
+                          <p className="text-[11.5px] text-gray-400 mt-0.5">Lịch đặt {fmtDay(r.Ngay_dat)} · {r.Gio_dat}</p>
+                        </div>
+                        <span className="shrink-0 text-[11px] font-medium text-gray-600 bg-gray-100 rounded-full px-2.5 py-1">{r.Trang_thai}</span>
+                      </button>
+                    );
+                  })}
+
+                  {((histTab === 'active' && !activeList.length) || (histTab === 'completed' && !doneList.length) || (histTab === 'cancelled' && !cancelledList.length)) && (
+                    <div className="text-center py-12 text-[13px] text-gray-400">
+                      {q ? 'Không tìm thấy kết quả phù hợp.' : histTab === 'active' ? 'Hiện không có bàn nào đang phục vụ.' : histTab === 'completed' ? 'Không có phiên nào trong khoảng thời gian này.' : 'Không có lịch đặt nào bị huỷ trong khoảng thời gian này.'}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* detail */}
+              <div className="lg:col-span-5">
+                <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-4 min-h-[300px] h-full flex flex-col">
+                  {selected ? (() => {
+                    const list: { name: string; qty: number; total: number }[] = [];
+                    let total = 0;
+                    orders.filter(o => o.Ma_phien === selected.Ma_phien).forEach(ord => {
+                      orderDetails
+                        .filter(od => od.Ma_hd_dat_mon === ord.Ma_hd_dat_mon && od.Trang_thai_mon !== OrderItemStatus.DA_HUY)
+                        .forEach(det => {
+                          const name = dishes.find(d => d.Ma_mon === det.Ma_mon)?.Ten_mon || 'Món lẩu';
+                          const c = det.Don_gia_tai_thoi_diem * det.So_luong;
+                          total += c;
+                          const ex = list.find(x => x.name === name);
+                          if (ex) { ex.qty += det.So_luong; ex.total += c; } else list.push({ name, qty: det.So_luong, total: c });
+                        });
+                    });
+                    return (
+                      <div className="flex-1 flex flex-col">
+                        <div className="pb-3 border-b border-gray-200">
+                          <p className="text-[11px] uppercase tracking-wider text-gray-500">Hoá đơn phiên</p>
+                          <h4 className="font-display text-lg font-semibold text-gray-900">Bàn {selected.Ma_ban} · {guestOf(selected) || phoneOf(selected) || 'Khách vãng lai'}</h4>
+                          <p className="text-[12px] text-gray-500">
+                            {fmtDate(selected.Thoi_gian_bat_dau)} · {fmtTime(selected.Thoi_gian_bat_dau)} → {selected.Trang_thai === 'active' ? 'đang ngồi' : fmtTime(selected.Thoi_gian_ket_thuc)} · Mã {selected.Ma_phien_code || selected.Ma_phien}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            const t = tables.find(x => x.Ma_ban === selected.Ma_ban);
+                            if (t) setActiveFloor(t.Tang);
+                            if (selected.Trang_thai === 'active') {
+                              setSelectedCalendarDate(getLocalDateValue(new Date()));
+                              setSelectedCalendarTime(getCurrentWorkingTimeValue());
+                              setIsViewingCurrent(true);
+                            } else {
+                              const st = new Date(selected.Thoi_gian_bat_dau);
+                              setSelectedCalendarDate(getLocalDateValue(st));
+                              setSelectedCalendarTime(`${String(st.getHours()).padStart(2, '0')}:${String(st.getMinutes()).padStart(2, '0')}`);
+                              setIsViewingCurrent(false);
+                            }
+                            setSearchQuery(selected.Ma_ban);
+                            setPageTab('map');
+                          }}
+                          className="mt-3 self-start inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-gray-200 bg-white text-[12px] text-gray-700 hover:border-[#EE3124] hover:text-[#EE3124] cursor-pointer"
+                        >
+                          <MapPin size={13} /> Xem bàn {selected.Ma_ban} trên sơ đồ
+                        </button>
+                        <div className="flex-1 py-3 space-y-1.5 overflow-y-auto max-h-64">
+                          {list.map((it, i) => (
+                            <div key={i} className="flex items-center gap-3 text-[13px]">
+                              <span className="w-8 text-gray-400 tabular-nums">×{it.qty}</span>
+                              <span className="flex-1 text-gray-800 truncate">{it.name}</span>
+                              <span className="text-gray-900 tabular-nums">{it.total.toLocaleString()}đ</span>
+                            </div>
+                          ))}
+                          {!list.length && <p className="text-center text-[13px] text-gray-400 py-8">Phiên này chưa gọi món nào.</p>}
+                        </div>
+                        <div className="pt-3 border-t border-gray-200 flex items-center justify-between">
+                          <span className="text-[12px] uppercase tracking-wider text-gray-500">Tổng cộng</span>
+                          <span className="text-xl font-semibold text-[#EE3124] tabular-nums">{total.toLocaleString()}đ</span>
+                        </div>
+                      </div>
+                    );
+                  })() : selectedBooking ? (
+                    <div className="space-y-3">
+                      <p className="text-[11px] uppercase tracking-wider text-gray-500">Lịch đặt đã huỷ</p>
+                      <h4 className="font-display text-lg font-semibold text-gray-900">{selectedBooking.Ten_khach_hang}</h4>
+                      <div className="grid grid-cols-2 gap-2 text-[13px]">
+                        <div className="rounded-lg bg-white border border-gray-200 p-2.5"><p className="text-[11px] text-gray-500">SĐT</p><p className="text-gray-900">{selectedBooking.So_dien_thoai}</p></div>
+                        <div className="rounded-lg bg-white border border-gray-200 p-2.5"><p className="text-[11px] text-gray-500">Bàn</p><p className="text-gray-900">{selectedBooking.Ma_ban}</p></div>
+                        <div className="rounded-lg bg-white border border-gray-200 p-2.5"><p className="text-[11px] text-gray-500">Ngày</p><p className="text-gray-900">{fmtDay(selectedBooking.Ngay_dat)}</p></div>
+                        <div className="rounded-lg bg-white border border-gray-200 p-2.5"><p className="text-[11px] text-gray-500">Giờ</p><p className="text-gray-900">{selectedBooking.Gio_dat}</p></div>
+                      </div>
+                      <p className="text-[12px] text-gray-600 bg-white border border-gray-200 rounded-lg p-2.5">Trạng thái: <b>{selectedBooking.Trang_thai}</b></p>
+                    </div>
+                  ) : (
+                    <div className="flex-1 flex flex-col items-center justify-center text-center px-6">
+                      <FileText size={26} className="text-gray-300 mb-2" />
+                      <p className="text-[13px] font-medium text-gray-700">Chọn một phiên để xem hoá đơn</p>
+                      <p className="text-[12px] text-gray-500 mt-1">Dùng bộ lọc ngày và ô tìm kiếm phía trên để tra nhanh theo SĐT hoặc mã phiên.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 5. TABLE MODAL — open the table now, book it, or manage its live session */}
+      {isModalOpen && currentModalTable && (() => {
+        const st = simulatedStatusOfCurrentModal;
+        const chip =
+          st === TableStatus.CO_KHACH ? { l: 'Có khách', c: 'bg-red-50 text-[#C0271E] border-red-100' }
+          : st === 'BOOKED' ? { l: 'Đã đặt trước', c: 'bg-[#F1EAFE] text-[#5B33B5] border-[#E2D6FB]' }
+          : st === 'LOCKED_PREP' ? { l: 'Sắp có khách đặt', c: 'bg-amber-50 text-amber-700 border-amber-100' }
+          : { l: 'Đang trống', c: 'bg-emerald-50 text-emerald-700 border-emerald-100' };
+        const closeModal = () => { setIsModalOpen(false); setSelectedTableId(null); };
+        const field = 'w-full h-11 pl-10 pr-3 rounded-xl border border-gray-200 bg-white text-[14px] text-gray-900 placeholder-gray-400 focus:border-[#EE3124] focus:outline-none focus:ring-2 focus:ring-red-100 transition';
+        const label = 'block text-[12.5px] font-medium text-gray-700 mb-1.5';
+        const dayBookings = getTableBookingsForDate(currentModalTable.Ma_ban, selectedCalendarDate);
+        return (
+        <div className="fixed inset-0 bg-[#2B1D14]/45 backdrop-blur-[3px] z-50 flex items-end sm:items-center justify-center sm:p-4" onClick={closeModal}>
+          <div
+            className="table-modal bg-[#FBF8F3] w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-[0_30px_80px_-20px_rgb(43_29_20/0.45)] relative animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[92vh]"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Header — light, the table code is the hero */}
+            <div className="bg-white px-5 pt-5 pb-4 flex items-center gap-3.5 border-b border-[#F0E8DC]">
+              <div className="w-14 h-14 rounded-2xl bg-[#FFF1EF] border border-red-100 flex flex-col items-center justify-center shrink-0">
+                <span className="text-[10px] text-[#C0271E] leading-none">Bàn</span>
+                <span className="font-display text-[19px] font-semibold text-[#EE3124] leading-tight">{currentModalTable.Ma_ban}</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-display text-[20px] font-semibold text-gray-900 leading-tight">Bàn {currentModalTable.Ma_ban}</h3>
+                  <span className={`inline-flex items-center h-6 px-2.5 rounded-full border text-[11.5px] font-medium ${chip.c}`}>{chip.l}</span>
+                </div>
+                <p className="text-[12.5px] text-gray-500 mt-0.5">
+                  Tầng {currentModalTable.Tang} · {currentModalTable.Suc_chua} chỗ · {getTableZone(tables.filter(t => t.Tang === currentModalTable.Tang).findIndex(t => t.Ma_ban === currentModalTable.Ma_ban), currentModalTable.Tang).label}
+                </p>
+              </div>
+              <button
+                onClick={closeModal}
+                className="w-9 h-9 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-100 flex items-center justify-center transition cursor-pointer shrink-0"
+                aria-label="Đóng"
               >
                 <X size={18} />
               </button>
             </div>
 
-            {/* Modal Internal Content Area */}
-            <div className="p-5 space-y-5">
+            {/* Body */}
+            <div className="p-5 space-y-4 overflow-y-auto">
 
-              {/* SUCCESS CHIME FEEDBACK BANNER */}
               {showManualBookingSuccess && (
-                <div className="p-3 bg-emerald-50 border border-emerald-150 rounded-lg text-xs text-emerald-800 flex items-start space-x-2 animate-bounce">
-                  <CheckCircle size={16} className="text-emerald-600 mt-0.5 shrink-0" />
-                  <div>
-                    <span className="font-bold block">Ghi nhận đặt lịch thành công!</span>
-                    <span className="text-[10px]">Đã cập nhật sơ đồ bàn ăn cho thời gian đã chọn.</span>
-                  </div>
+                <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-100 rounded-xl text-[13px] text-emerald-800 flex items-center gap-2">
+                  <CheckCircle size={16} className="text-emerald-600 shrink-0" />
+                  <span><b className="font-semibold">Đã đặt bàn.</b> Sơ đồ đã cập nhật theo giờ đã chọn.</span>
                 </div>
               )}
 
-              {/* Case 1: FREE / TRONG or LOCKED_PREP -> Show quick booking or immediate checkout */}
-              {(simulatedStatusOfCurrentModal === TableStatus.TRONG || simulatedStatusOfCurrentModal === 'LOCKED_PREP') && (
+              {/* Case 1: FREE (or locked for an upcoming booking) — two tabs: open now / book */}
+              {(st === TableStatus.TRONG || st === 'LOCKED_PREP') && (
                 <div className="space-y-4">
-                  <div className={`p-4 rounded-lg flex items-center space-x-3 ${
-                    simulatedStatusOfCurrentModal === 'LOCKED_PREP'
-                      ? 'bg-red-50 border border-red-200'
-                      : 'bg-emerald-55/70 border border-emerald-200'
-                  }`}>
-                    {simulatedStatusOfCurrentModal === 'LOCKED_PREP' ? (
-                      <AlertCircle size={24} className="text-red-600 shrink-0" />
-                    ) : (
-                      <CheckCircle size={24} className="text-emerald-600 shrink-0" />
-                    )}
-                    <div>
-                      <span className={`font-bold text-xs uppercase block ${
-                        simulatedStatusOfCurrentModal === 'LOCKED_PREP' ? 'text-red-950' : 'text-emerald-950'
-                      }`}>
-                        {simulatedStatusOfCurrentModal === 'LOCKED_PREP' ? 'Bàn đã được đặt' : 'Bàn đang trống sẵn sàng'}
-                      </span>
-                      <p className="text-[10px] text-gray-500 mt-0.5">
-                        Trạng thái: {simulatedStatusOfCurrentModal === 'LOCKED_PREP' ? 'Đã khóa chuẩn bị đón khách' : `Khả dụng lúc ${selectedCalendarTime} ngày ${selectedCalendarDate}`}
-                      </p>
-                    </div>
+                  <div className="grid grid-cols-2 rounded-full bg-[#F1EBE2] p-1" role="tablist">
+                    {([
+                      ['now', 'Mở bàn ngay', Play],
+                      ['book', 'Đặt trước', BookmarkCheck],
+                    ] as const).map(([k, l, Icon]) => (
+                      <button
+                        key={k}
+                        role="tab"
+                        aria-selected={freeTab === k}
+                        onClick={() => setFreeTab(k)}
+                        className={`h-10 rounded-full text-[13.5px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                          freeTab === k ? 'bg-white text-gray-900 font-semibold shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                        }`}
+                      >
+                        <Icon size={14} className={freeTab === k ? (k === 'now' ? 'text-[#EE3124]' : 'text-[#7C4DDB]') : ''} />
+                        {l}
+                        {k === 'book' && dayBookings.length > 0 && (
+                          <span className="min-w-5 h-5 px-1.5 rounded-full bg-[#F1EAFE] text-[#5B33B5] text-[11px] inline-flex items-center justify-center">{dayBookings.length}</span>
+                        )}
+                      </button>
+                    ))}
                   </div>
 
-                  {(() => {
+                  {/* ---- TAB: open the table now ---- */}
+                  {freeTab === 'now' && (() => {
                     const [selH, selM] = selectedCalendarTime.split(':').map(Number);
                     const selTotalMin = selH * 60 + selM;
-                    
-                    const futureBookings = getTableBookingsForDate(currentModalTable.Ma_ban, selectedCalendarDate)
+                    const futureBookings = dayBookings
                       .map(b => {
                         const [bookH, bookM] = b.Gio_dat.split(':').map(Number);
                         return { booking: b, time: bookH * 60 + bookM };
                       })
                       .filter(x => x.time > selTotalMin)
                       .sort((a, b) => a.time - b.time);
-                      
                     const nextBooking = futureBookings[0];
                     const minutesUntilNextBooking = nextBooking ? nextBooking.time - selTotalMin : null;
                     const cannotCreate = minutesUntilNextBooking !== null && minutesUntilNextBooking < TEMP_SESSION_MINUTES + BOOKING_PREP_BUFFER_MINUTES;
 
                     if (cannotCreate) {
                       return (
-                        <div className="rounded-2xl border border-red-200 bg-red-50 p-4 space-y-3">
-                          <div className="flex items-start gap-3">
-                            <AlertCircle className="mt-0.5 text-[#EE3124] shrink-0" size={20} />
-                            <div>
-                              <p className="text-sm leading-relaxed text-red-950 font-bold uppercase">
-                                KHÔNG THỂ TẠO PHIÊN PHỤC VỤ
-                              </p>
-                              <p className="text-xs text-red-900 leading-relaxed font-semibold mt-1">
-                                Bàn này đã có lịch đặt lúc <strong>{nextBooking.booking.Gio_dat}</strong> (chỉ còn {minutesUntilNextBooking} phút).
-                              </p>
-                              <p className="text-[11px] text-gray-500 font-medium mt-1">
-                                Không đủ thời gian phục vụ khách mới (yêu cầu tối thiểu {TEMP_SESSION_MINUTES + BOOKING_PREP_BUFFER_MINUTES} phút bao gồm {TEMP_SESSION_MINUTES} phút ăn và {BOOKING_PREP_BUFFER_MINUTES} phút dọn dẹp bàn).
-                              </p>
-                            </div>
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-3">
+                          <AlertCircle className="mt-0.5 text-amber-600 shrink-0" size={20} />
+                          <div className="text-[13px] text-amber-900 leading-relaxed">
+                            <p className="font-semibold">Chưa mở bàn được</p>
+                            <p className="mt-0.5">
+                              Bàn có khách đặt lúc <b>{nextBooking.booking.Gio_dat}</b>, chỉ còn {minutesUntilNextBooking} phút — cần tối thiểu {TEMP_SESSION_MINUTES + BOOKING_PREP_BUFFER_MINUTES} phút ({TEMP_SESSION_MINUTES} phút ăn + {BOOKING_PREP_BUFFER_MINUTES} phút dọn).
+                            </p>
+                            <button onClick={() => setFreeTab('book')} className="mt-2 text-[12.5px] font-medium text-[#7C4DDB] hover:underline cursor-pointer">Xem lịch đặt của bàn →</button>
                           </div>
                         </div>
                       );
                     }
 
+                    const ready = instantPhone.length === 10 && instantGuests >= 1 && instantGuests <= tableCapacity && viewMode !== 'PAST';
                     return (
-                      <div className="bg-amber-50/40 border border-amber-200 p-4 rounded-lg space-y-3">
-                        <div className="flex items-center space-x-1">
-                          <Play size={13} className="text-amber-600 fill-current" />
-                          <span className="font-black text-xs text-amber-900 uppercase">TẠO PHIÊN SỬ DỤNG BÀN</span>
-                        </div>
-
-                        <form onSubmit={async (e) => {
+                      <form
+                        onSubmit={async (e) => {
                           e.preventDefault();
                           if (instantPhone.trim().length !== 10) {
-                            alert("Số điện thoại phải gồm 10 chữ số.");
+                            alert('Số điện thoại phải gồm 10 chữ số.');
                             return;
                           }
                           try {
-                            if (instantGuests < 1 || instantGuests > tableCapacity) {
-                              return;
-                            }
+                            if (instantGuests < 1 || instantGuests > tableCapacity) return;
                             await startTableSession(currentModalTable.Ma_ban, instantPhone.trim(), instantGuests, undefined, instantCustomerName);
                             setInstantPhone('');
                             setInstantCustomerName('');
                             setInstantGuests(currentModalTable?.Suc_chua ?? 4);
                             setIsModalOpen(false);
                             setSelectedTableId(null);
-                            alert(`Đã BẮT ĐẦU PHIÊN và kích hoạt phục vụ cho bàn ${currentModalTable.Ma_ban}!`);
+                            addToast(`Đã mở bàn ${currentModalTable.Ma_ban}`, 'success');
                           } catch (err: any) {
                             alert(err.message || 'Mở bàn không thành công.');
                           }
-                        }} className="space-y-3">
-                          <div className="space-y-3">
-                            <div className="space-y-1">
-                              <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                                TÊN KHÁCH ĐẠI DIỆN <span className="font-medium normal-case text-gray-400">Không bắt buộc</span>
-                              </label>
-                              <div className="relative">
-                                <User className="absolute left-2.5 top-2.5 text-gray-400" size={12} />
-                                <input
-                                  type="text"
-                                  placeholder="Nhập tên khách nếu có"
-                                  className="w-full pl-7 pr-2 py-2 border border-gray-250 bg-white rounded-lg text-xs font-bold focus:border-[#EE3124] focus:outline-none"
-                                  value={instantCustomerName}
-                                  onChange={e => setInstantCustomerName(e.target.value)}
-                                />
-                              </div>
-                            </div>
-
-                            <div className="space-y-1">
-                              <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                                SĐT KHÁCH ĐẠI DIỆN <span className="text-red-500 font-bold">*</span>
-                              </label>
-                              <div className="relative">
-                                <Phone className="absolute left-2.5 top-2.5 text-gray-400" size={12} />
-                                <input
-                                  type="tel"
-                                  required
-                                  placeholder="Nhập SĐT 10 chữ số"
-                                  className="w-full pl-7 pr-2 py-2 border border-gray-250 bg-white rounded-lg text-xs font-bold focus:border-[#EE3124] focus:outline-none"
-                                  value={instantPhone}
-                                  onChange={e => {
-                                    const val = e.target.value.replace(/\D/g, '').slice(0, 10);
-                                    setInstantPhone(val);
-                                  }}
-                                />
-                              </div>
-                              {instantPhone.length > 0 && instantPhone.length < 10 && (
-                                <p className="text-[10px] text-[#EE3124] font-bold mt-0.5">Số điện thoại phải gồm 10 chữ số.</p>
-                              )}
-                            </div>
-
-                            <div className="space-y-1">
-                              <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                                SỐ LƯỢNG KHÁCH <span className="text-red-500 font-bold">*</span>
-                              </label>
-                              <div className="relative flex items-center border border-gray-250 rounded-lg bg-white px-2.5 py-1.5">
-                                <User size={12} className="text-gray-400 shrink-0 mr-1.5" />
-                                <input
-                                  type="number"
-                                  min={1}
-                                  required
-                                  placeholder="Nhập số lượng khách"
-                                  className="w-full py-0.5 text-xs font-bold text-gray-800 focus:outline-none"
-                                  value={instantGuests}
-                                  onChange={e => {
-                                    const raw = Number(e.target.value) || 1;
-                                    setInstantGuests(Math.max(1, raw));
-                                  }}
-                                />
-                              </div>
-                              {instantGuests > tableCapacity ? (
-                                <p className="text-[10px] text-[#EE3124] font-bold">Số khách vượt quá sức chứa bàn.</p>
-                              ) : (
-                                <p className="text-[10px] text-gray-500 font-medium">Tối đa {tableCapacity} khách.</p>
-                              )}
-                            </div>
-                          </div>
-
-                          {minutesUntilNextBooking !== null && minutesUntilNextBooking >= TEMP_SESSION_MINUTES + BOOKING_PREP_BUFFER_MINUTES && minutesUntilNextBooking < 150 && (() => {
-                            const bufferDate = new Date(new Date(`${selectedCalendarDate}T${nextBooking.booking.Gio_dat}:00`).getTime() - BOOKING_PREP_BUFFER_MINUTES * 60000);
-                            const bufferStr = bufferDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-                            return (
-                              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-800 font-semibold mb-2">
-                                ⚠️ Lưu ý: Bàn có lịch đặt lúc {nextBooking.booking.Gio_dat} (trong {minutesUntilNextBooking} phút nữa). Hãy nhắc khách kết thúc trước {bufferStr} để chuẩn bị bàn.
-                              </div>
-                            );
-                          })()}
-
-                          <button
-                            type="submit"
-                            disabled={instantPhone.length !== 10 || instantGuests < 1 || instantGuests > tableCapacity || viewMode === 'PAST'}
-                            className={`w-full py-2.5 font-extrabold text-xs rounded-lg uppercase transition cursor-pointer text-center ${(instantPhone.length === 10 && instantGuests >= 1 && instantGuests <= tableCapacity)
-                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md'
-                                : 'bg-gray-200 text-gray-400 cursor-not-allowed border border-gray-300 shadow-none'
-                              }`}
-                          >
-                            BẮT ĐẦU PHIÊN PHỤC VỤ
-                          </button>
-                        </form>
-                      </div>
-                    );
-                  })()}
-
-                  {/* ─── TIMELINE LỊCH ĐẶT TRONG NGÀY ─── */}
-                  {(() => {
-                    const allDayBookings = getTableBookingsForDate(currentModalTable.Ma_ban, selectedCalendarDate);
-                    if (allDayBookings.length === 0) return null;
-                    const timelineStart = 10 * 60;
-                    const timelineEnd = 22 * 60;
-                    const timelineRange = timelineEnd - timelineStart;
-                    return (
-                      <div className="bg-white border border-purple-200 rounded-xl p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-1.5">
-                            <Calendar size={13} className="text-purple-600" />
-                            <span className="text-[10px] font-black uppercase tracking-widest text-purple-900">
-                              LỊCH ĐẶT BÀN {currentModalTable.Ma_ban} – {selectedCalendarDate.split('-').reverse().join('/')}
-                            </span>
-                          </div>
-                          <span className="text-[9px] bg-red-100 text-red-700 font-black px-2 py-0.5 rounded-full">
-                            {allDayBookings.length} lịch đặt
-                          </span>
-                        </div>
-                        {/* Timeline bar */}
-                        <div className="relative">
-                          <div className="flex justify-between text-[8px] font-bold text-gray-400 font-mono mb-1">
-                            {[10,12,14,16,18,20,22].map(h => (
-                              <span key={h}>{String(h).padStart(2,'0')}h</span>
-                            ))}
-                          </div>
-                          <div className="relative h-8 bg-emerald-50 border border-emerald-200 rounded-lg overflow-hidden">
-                            {allDayBookings.map((b, i) => {
-                              const [bH, bM] = b.Gio_dat.split(':').map(Number);
-                              const startMin = bH * 60 + bM;
-                              const leftPct = ((startMin - timelineStart) / timelineRange) * 100;
-                              const widthPct = (BOOKING_LOCK_MINUTES / timelineRange) * 100;
-                              const unlockMin = startMin + BOOKING_LOCK_MINUTES;
-                              const unlockStr = `${String(Math.floor(unlockMin/60)).padStart(2,'0')}:${String(unlockMin%60).padStart(2,'0')}`;
-                              return (
-                                <div
-                                  key={i}
-                                  className="absolute top-0 h-full bg-purple-500 border-r-2 border-purple-700 flex items-center px-2 overflow-hidden cursor-default"
-                                  style={{ left: `${Math.max(0, leftPct)}%`, width: `${Math.min(widthPct, 100 - leftPct)}%` }}
-                                  title={`${b.Ten_khach_hang} | ${b.Gio_dat} – khóa đến ${unlockStr}`}
-                                >
-                                  <span className="text-white text-[9px] font-black truncate whitespace-nowrap">{b.Gio_dat} {b.Ten_khach_hang}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        {/* Legend */}
-                        <div className="flex items-center gap-4 text-[9px] font-bold">
-                          <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-300 inline-block"></span>Trống</span>
-                          <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-purple-500 inline-block"></span>Đã đặt (khóa 2,5h)</span>
-                        </div>
-                        {/* Booking list */}
-                        <div className="space-y-1.5">
-                          {allDayBookings.map((b, i) => {
-                            const [bH, bM] = b.Gio_dat.split(':').map(Number);
-                            const unlockMin = bH * 60 + bM + BOOKING_LOCK_MINUTES;
-                            const unlockStr = `${String(Math.floor(unlockMin/60)).padStart(2,'0')}:${String(unlockMin%60).padStart(2,'0')}`;
-                            return (
-                              <div key={i} className="flex items-center justify-between bg-purple-50 border border-purple-100 rounded-lg px-3 py-2">
-                                <div className="flex items-center gap-2">
-                                  <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
-                                  <div>
-                                    <span className="text-[10px] font-black text-purple-900">{b.Ten_khach_hang}</span>
-                                    <span className="text-[9px] text-gray-500 font-mono ml-2">{maskPhoneNumber(b.So_dien_thoai)}</span>
-                                  </div>
-                                </div>
-                                <span className="text-[9px] font-mono font-black text-purple-700">{b.Gio_dat} – {unlockStr}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Custom book reservation */}
-                  <div className="bg-indigo-50/50 border border-indigo-150 p-4 rounded-lg space-y-3">
-                    <div className="border-b pb-2 mb-1 border-indigo-100 flex items-center space-x-1.5">
-                      <BookmarkCheck size={14} className="text-purple-600" />
-                      <span className="font-extrabold text-xs text-purple-900 uppercase">ĐẶT BÀN TRƯỚC (CHỌN LỊCH CHO KHÁCH)</span>
-                    </div>
-
-                    {/* Conflict error banner */}
-                    {bookingConflictError && (
-                      <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-                        <Ban size={14} className="text-red-600 shrink-0 mt-0.5" />
-                        <p className="text-xs font-bold text-red-800">{bookingConflictError}</p>
-                      </div>
-                    )}
-
-                    {/* Booking form */}
-                    <form onSubmit={e => handleBookTableDirect(e, currentModalTable.Ma_ban)} className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        }}
+                        className="space-y-3.5"
+                      >
                         <div>
-                          <label className="block text-[9px] font-bold text-gray-600 uppercase tracking-wider mb-1">HỌ TÊN KHÁCH *</label>
+                          <label className={label}>Số điện thoại <span className="text-[#EE3124]">*</span></label>
                           <div className="relative">
-                            <User className="absolute left-2.5 top-3 text-gray-400" size={14} />
-                            <input
-                              type="text"
-                              placeholder="Nhập họ tên khách đặt bàn"
-                              className="w-full pl-10 pr-2 py-2 border border-gray-200 bg-white rounded-lg text-sm font-semibold focus:border-purple-500 focus:outline-none"
-                              value={bookName}
-                              onChange={e => { setBookName(e.target.value); setBookingConflictError(''); }}
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <label className="block text-[9px] font-bold text-gray-600 uppercase tracking-wider mb-1">SỐ ĐIỆN THOẠI *</label>
-                          <div className="relative">
-                            <Phone className="absolute left-2.5 top-3 text-gray-400" size={14} />
+                            <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                             <input
                               type="tel"
-                              placeholder="Nhập số điện thoại khách"
-                              className="w-full pl-10 pr-2 py-2 border border-gray-200 bg-white rounded-lg text-sm font-mono font-semibold focus:border-purple-500 focus:outline-none"
-                              value={bookPhone}
-                              onChange={e => {
-                                setBookPhone(e.target.value);
-                                setBookingConflictError('');
-                                setPhoneError(e.target.value && !/^\d{10}$/.test(e.target.value) ? 'Số điện thoại phải gồm 10 chữ số' : '');
-                              }}
-                            />
-                            {phoneError && <p className="text-xs text-red-600 mt-1">{phoneError}</p>}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[9px] font-bold text-gray-600 uppercase tracking-wider mb-1">NGÀY ĐẶT</label>
-                          <div className="relative">
-                            <Calendar className="absolute left-2.5 top-3 text-gray-400" size={14} />
-                            <input
-                              type="date"
-                              title="Chọn ngày đặt"
-                              min={getLocalDateValue()}
-                              className="w-full pl-10 pr-2 py-2 border border-gray-200 bg-white rounded-lg text-sm font-semibold focus:border-purple-500 focus:outline-none"
-                              value={selectedCalendarDate}
-                              onChange={e => {
-                                const val = e.target.value;
-                                if (!bookingDateIsTodayOrAfter(val)) { setBookingDateError('Ngày đặt không được ở quá khứ'); return; }
-                                setSelectedCalendarDate(val);
-                                setBookingDateError('');
-                                setBookingTimeError('');
-                                setBookingConflictError('');
-                                setIsViewingCurrent(false);
-                              }}
+                              inputMode="numeric"
+                              required
+                              autoFocus
+                              placeholder="10 chữ số"
+                              className={field}
+                              value={instantPhone}
+                              onChange={e => setInstantPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                             />
                           </div>
-                          {bookingDateError && <p className="mt-1.5 text-[10px] font-bold text-[#EE3124]">{bookingDateError}</p>}
+                          {instantPhone.length > 0 && instantPhone.length < 10 && (
+                            <p className="text-[12px] text-[#C0271E] mt-1">Còn thiếu {10 - instantPhone.length} số.</p>
+                          )}
                         </div>
 
-                        <div>
-                          <label className="block text-[9px] font-bold text-gray-600 uppercase tracking-wider mb-1">GIỜ ĐẶT</label>
-                          <div className="relative">
-                            <Clock className="absolute left-2.5 top-3 text-gray-400" size={14} />
-                            {(() => {
-                              const lockedSlots = getLockedMinutesForTable(currentModalTable.Ma_ban, selectedCalendarDate);
+                        <div className="grid grid-cols-[1fr_auto] gap-3 items-end">
+                          <div>
+                            <label className={label}>Tên khách <span className="text-gray-400 font-normal">(không bắt buộc)</span></label>
+                            <div className="relative">
+                              <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                              <input
+                                type="text"
+                                placeholder="Anh/chị…"
+                                className={field}
+                                value={instantCustomerName}
+                                onChange={e => setInstantCustomerName(e.target.value)}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className={label}>Số khách</label>
+                            <div className="h-11 flex items-center rounded-xl border border-gray-200 bg-white">
+                              <button type="button" onClick={() => setInstantGuests(Math.max(1, instantGuests - 1))} className="w-10 h-full text-gray-600 hover:text-gray-900 text-lg cursor-pointer" aria-label="Bớt khách">−</button>
+                              <span className={`w-8 text-center text-[15px] font-semibold ${instantGuests > tableCapacity ? 'text-[#C0271E]' : 'text-gray-900'}`}>{instantGuests}</span>
+                              <button type="button" onClick={() => setInstantGuests(Math.min(tableCapacity, instantGuests + 1))} className="w-10 h-full text-gray-600 hover:text-gray-900 text-lg cursor-pointer" aria-label="Thêm khách">+</button>
+                            </div>
+                          </div>
+                        </div>
+                        <p className={`text-[12px] -mt-1.5 text-right ${instantGuests > tableCapacity ? 'text-[#C0271E]' : 'text-gray-500'}`}>
+                          {instantGuests > tableCapacity ? 'Vượt quá sức chứa bàn' : `Tối đa ${tableCapacity} khách`}
+                        </p>
+
+                        {minutesUntilNextBooking !== null && minutesUntilNextBooking < 150 && (() => {
+                          const bufferDate = new Date(new Date(`${selectedCalendarDate}T${nextBooking.booking.Gio_dat}:00`).getTime() - BOOKING_PREP_BUFFER_MINUTES * 60000);
+                          const bufferStr = bufferDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+                          return (
+                            <div className="px-3.5 py-2.5 bg-amber-50 border border-amber-100 rounded-xl text-[12.5px] text-amber-900">
+                              Bàn có khách đặt lúc <b>{nextBooking.booking.Gio_dat}</b> — nhắc khách trả bàn trước <b>{bufferStr}</b>.
+                            </div>
+                          );
+                        })()}
+
+                        <button
+                          type="submit"
+                          disabled={!ready}
+                          className={`w-full h-12 rounded-full text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 transition ${
+                            ready ? 'bg-[#EE3124] hover:bg-[#C0271E] text-white shadow-[0_10px_24px_-10px_rgb(238_49_36/0.7)] cursor-pointer' : 'bg-[#EDE6DB] text-gray-400 cursor-not-allowed'
+                          }`}
+                        >
+                          <Play size={15} className="fill-current" /> Mở bàn {currentModalTable.Ma_ban}
+                        </button>
+                      </form>
+                    );
+                  })()}
+
+                  {/* ---- TAB: book ahead ---- */}
+                  {freeTab === 'book' && (
+                    <div className="space-y-4">
+                      {/* the table's bookings on the chosen day */}
+                      <div className="rounded-2xl bg-white border border-[#F0E8DC] p-4">
+                        <div className="flex items-center justify-between mb-2.5">
+                          <p className="text-[13px] font-semibold text-gray-900">Lịch ngày {selectedCalendarDate.split('-').reverse().join('/')}</p>
+                          <span className="text-[12px] text-gray-500">{dayBookings.length ? `${dayBookings.length} lịch đặt` : 'Chưa có lịch'}</span>
+                        </div>
+                        {(() => {
+                          const timelineStart = 10 * 60;
+                          const timelineRange = 22 * 60 - timelineStart;
+                          return (
+                            <>
+                              <div className="relative h-7 bg-emerald-50 border border-emerald-100 rounded-lg overflow-hidden">
+                                {dayBookings.map((b, i) => {
+                                  const [bH, bM] = b.Gio_dat.split(':').map(Number);
+                                  const startMin = bH * 60 + bM;
+                                  const leftPct = ((startMin - timelineStart) / timelineRange) * 100;
+                                  const widthPct = (BOOKING_LOCK_MINUTES / timelineRange) * 100;
+                                  return (
+                                    <div
+                                      key={i}
+                                      className="absolute top-0 h-full bg-[#8B5CF6] flex items-center px-2 overflow-hidden"
+                                      style={{ left: `${Math.max(0, leftPct)}%`, width: `${Math.min(widthPct, 100 - leftPct)}%` }}
+                                      title={`${b.Ten_khach_hang} · ${b.Gio_dat}`}
+                                    >
+                                      <span className="text-white text-[11px] truncate">{b.Gio_dat} {b.Ten_khach_hang}</span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              <div className="flex justify-between text-[10.5px] text-gray-400 mt-1">
+                                {[10, 12, 14, 16, 18, 20, 22].map(h => <span key={h}>{h}h</span>)}
+                              </div>
+                            </>
+                          );
+                        })()}
+                        {dayBookings.length > 0 && (
+                          <ul className="mt-2.5 divide-y divide-gray-100">
+                            {dayBookings.map((b, i) => {
+                              const [bH, bM] = b.Gio_dat.split(':').map(Number);
+                              const unlockMin = bH * 60 + bM + BOOKING_LOCK_MINUTES;
+                              const unlockStr = `${String(Math.floor(unlockMin / 60)).padStart(2, '0')}:${String(unlockMin % 60).padStart(2, '0')}`;
                               return (
-                                <select
-                                  title="Chọn giờ đặt"
-                                  className="w-full pl-10 pr-2 py-2 border border-gray-200 bg-white rounded-lg text-sm font-semibold focus:border-purple-500 focus:outline-none appearance-none"
-                                  value={bookingTimeIsInAllowedWindow(selectedCalendarTime) ? selectedCalendarTime : ''}
-                                  onChange={e => { setSelectedCalendarTime(e.target.value); setBookingTimeError(''); setBookingConflictError(''); setIsViewingCurrent(false); }}
-                                >
-                                  <option value="" disabled>Chọn giờ đặt</option>
-                                  {bookingTimeOptions.map(option => {
-                                    const [oH, oM] = option.split(':').map(Number);
-                                    const oMin = oH * 60 + oM;
-                                    const conflict = lockedSlots.find(s => oMin >= s.start && oMin < s.end);
-                                    
-                                    // Check if the option is in the past for today
-                                    const isToday = selectedCalendarDate === getLocalDateValue();
-                                    const now = new Date();
-                                    const currentTotalMin = now.getHours() * 60 + now.getMinutes();
-                                    const isPastTime = isToday && oMin <= currentTotalMin;
-
-                                    return (
-                                      <option
-                                        key={option}
-                                        value={option}
-                                        disabled={!!conflict || isPastTime}
-                                        style={conflict || isPastTime ? { color: '#bbb', background: '#fef2f2' } : {}}
-                                      >
-                                        {option}
-                                        {conflict ? ` — Đã khóa (${conflict.label})` : ''}
-                                        {isPastTime ? ` — Đã qua` : ''}
-                                      </option>
-                                    );
-                                  })}
-                                </select>
+                                <li key={i} className="flex items-center justify-between py-2 text-[13px]">
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <span className="w-2 h-2 rounded-full bg-[#8B5CF6] shrink-0" />
+                                    <span className="font-medium text-gray-900 truncate">{b.Ten_khach_hang}</span>
+                                    <span className="text-gray-500">{maskPhoneNumber(b.So_dien_thoai)}</span>
+                                  </span>
+                                  <span className="text-[#5B33B5] font-medium shrink-0">{b.Gio_dat}–{unlockStr}</span>
+                                </li>
                               );
-                            })()}
-                          </div>
-                          {bookingTimeError && <p className="mt-1.5 text-[10px] font-bold text-[#EE3124]">{bookingTimeError}</p>}
-                        </div>
+                            })}
+                          </ul>
+                        )}
                       </div>
 
-                      <button
-                        type="submit"
-                        disabled={!(bookName.trim() && /^\d{10}$/.test(bookPhone) && bookingTimeIsInAllowedWindow(selectedCalendarTime))}
-                        className={`w-full py-2 ${bookName.trim() && /^\d{10}$/.test(bookPhone) && bookingTimeIsInAllowedWindow(selectedCalendarTime) ? 'bg-purple-600 hover:bg-purple-700 text-white' : 'bg-gray-200 text-gray-500 cursor-not-allowed'} font-extrabold text-xs rounded-lg flex items-center justify-center space-x-1.5 transition`}
-                      >
-                        <PlusCircle size={13} />
-                        <span>ĐẶT TRƯỚC</span>
-                      </button>
-                    </form>
-                  </div>
+                      {bookingConflictError && (
+                        <div className="flex items-start gap-2 bg-red-50 border border-red-100 rounded-xl px-3.5 py-2.5">
+                          <Ban size={15} className="text-[#EE3124] shrink-0 mt-0.5" />
+                          <p className="text-[13px] text-red-800">{bookingConflictError}</p>
+                        </div>
+                      )}
+
+                      <form onSubmit={e => handleBookTableDirect(e, currentModalTable.Ma_ban)} className="space-y-3.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className={label}>Tên khách <span className="text-[#EE3124]">*</span></label>
+                            <div className="relative">
+                              <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                              <input
+                                type="text"
+                                placeholder="Anh/chị…"
+                                className={field}
+                                value={bookName}
+                                onChange={e => { setBookName(e.target.value); setBookingConflictError(''); }}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className={label}>Số điện thoại <span className="text-[#EE3124]">*</span></label>
+                            <div className="relative">
+                              <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                              <input
+                                type="tel"
+                                inputMode="numeric"
+                                placeholder="10 chữ số"
+                                className={field}
+                                value={bookPhone}
+                                onChange={e => {
+                                  const v = e.target.value.replace(/\D/g, '').slice(0, 10);
+                                  setBookPhone(v);
+                                  setBookingConflictError('');
+                                  setPhoneError(v && !/^\d{10}$/.test(v) ? 'Số điện thoại phải gồm 10 chữ số' : '');
+                                }}
+                              />
+                            </div>
+                            {phoneError && <p className="text-[12px] text-[#C0271E] mt-1">{phoneError}</p>}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className={label}>Ngày</label>
+                            <div className="relative">
+                              <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                              <input
+                                type="date"
+                                title="Chọn ngày đặt"
+                                min={getLocalDateValue()}
+                                className={field}
+                                value={selectedCalendarDate}
+                                onChange={e => {
+                                  const val = e.target.value;
+                                  if (!bookingDateIsTodayOrAfter(val)) { setBookingDateError('Ngày đặt không được ở quá khứ'); return; }
+                                  setSelectedCalendarDate(val);
+                                  setBookingDateError('');
+                                  setBookingTimeError('');
+                                  setBookingConflictError('');
+                                  setIsViewingCurrent(false);
+                                }}
+                              />
+                            </div>
+                            {bookingDateError && <p className="mt-1 text-[12px] text-[#C0271E]">{bookingDateError}</p>}
+                          </div>
+                          <div>
+                            <label className={label}>Giờ đến</label>
+                            <div className="relative">
+                              <Clock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                              {(() => {
+                                const lockedSlots = getLockedMinutesForTable(currentModalTable.Ma_ban, selectedCalendarDate);
+                                return (
+                                  <select
+                                    title="Chọn giờ đặt"
+                                    className={`${field} appearance-none cursor-pointer`}
+                                    value={bookingTimeOptions.includes(selectedCalendarTime) ? selectedCalendarTime : ''}
+                                    onChange={e => { setSelectedCalendarTime(e.target.value); setBookingTimeError(''); setBookingConflictError(''); setIsViewingCurrent(false); }}
+                                  >
+                                    <option value="" disabled>Chọn giờ</option>
+                                    {bookingTimeOptions.map(option => {
+                                      const [oH, oM] = option.split(':').map(Number);
+                                      const oMin = oH * 60 + oM;
+                                      const conflict = lockedSlots.find(s => oMin >= s.start && oMin < s.end);
+                                      const isToday = selectedCalendarDate === getLocalDateValue();
+                                      const now = new Date();
+                                      const isPastTime = isToday && oMin <= now.getHours() * 60 + now.getMinutes();
+                                      return (
+                                        <option
+                                          key={option}
+                                          value={option}
+                                          disabled={!!conflict || isPastTime}
+                                          style={conflict || isPastTime ? { color: '#bbb' } : {}}
+                                        >
+                                          {option}
+                                          {conflict ? ` — đã có khách (${conflict.label})` : ''}
+                                          {isPastTime ? ' — đã qua' : ''}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                );
+                              })()}
+                            </div>
+                            {bookingTimeError && <p className="mt-1 text-[12px] text-[#C0271E]">{bookingTimeError}</p>}
+                          </div>
+                        </div>
+
+                        {(() => {
+                          const ok = bookName.trim() && /^\d{10}$/.test(bookPhone) && bookingTimeOptions.includes(selectedCalendarTime);
+                          return (
+                            <button
+                              type="submit"
+                              disabled={!ok}
+                              className={`w-full h-12 rounded-full text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 transition ${
+                                ok ? 'bg-[#7C4DDB] hover:bg-[#6A3CC9] text-white shadow-[0_10px_24px_-10px_rgb(124_77_219/0.7)] cursor-pointer' : 'bg-[#EDE6DB] text-gray-400 cursor-not-allowed'
+                              }`}
+                            >
+                              <BookmarkCheck size={16} /> Đặt bàn {bookingTimeOptions.includes(selectedCalendarTime) ? `lúc ${selectedCalendarTime}` : ''}
+                            </button>
+                          );
+                        })()}
+                      </form>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1741,7 +1681,7 @@ export default function ReceptionLayout() {
                       <div className="bg-purple-50/80 border-b border-purple-100 px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div className="space-y-2">
                           <span className="inline-flex w-fit items-center rounded-full bg-purple-600 px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-white">
-                            KHÁCH ĐÃ ĐẶT LỊCH
+                            Khách đã đặt lịch
                           </span>
                           <div>
                             <h4 className="text-xl font-black text-gray-950 tracking-tight">{bookedOfModalTable.Ten_khach_hang}</h4>
@@ -1761,7 +1701,7 @@ export default function ReceptionLayout() {
                             className="inline-flex items-center gap-1.5 rounded-full border border-red-300 bg-red-50 px-3 py-2 text-[10px] font-black uppercase text-red-700 hover:bg-red-100 hover:border-red-400 transition"
                           >
                             <Trash2 size={12} />
-                            HỤY ĐẶT BÀN
+                            Huỷ đặt bàn
                           </button>
                         </div>
                       </div>
@@ -1790,7 +1730,7 @@ export default function ReceptionLayout() {
                                 className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 bg-white px-3 py-2 text-[11px] font-black uppercase text-gray-700 hover:border-[#EE3124] hover:text-[#EE3124]"
                               >
                                 <Phone size={14} />
-                                GỌI KHÁCH
+                                Gọi khách
                               </button>
                             </div>
                           </div>
@@ -1955,7 +1895,7 @@ export default function ReceptionLayout() {
                   <div className="rounded-3xl border border-red-200 bg-red-50 p-5 shadow-sm">
                     <div className="flex items-center justify-between gap-4">
                       <div className="space-y-2">
-                        <p className="text-[9px] uppercase tracking-[0.35em] text-[#B91C1C] font-black">PHIÊN PHỤC VỤ TRỰC TIẾP (LIVE)</p>
+                        <p className="text-[9px] uppercase tracking-[0.35em] text-[#B91C1C] font-black">Đang phục vụ</p>
                         <h3 className="text-lg font-black uppercase tracking-[0.05em] text-gray-900">Mã phiên: {formatSessionCode(activeSessionOfModalTable)}</h3>
                       </div>
                       <span className="rounded-full border border-red-200 bg-white px-4 py-2 text-[10px] font-black uppercase text-[#991B1B]">LIVE</span>
@@ -1975,18 +1915,18 @@ export default function ReceptionLayout() {
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="rounded-3xl bg-white p-4 border border-gray-200 shadow-sm">
-                      <p className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-black">GIỜ VÀO BÀN</p>
+                      <p className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-black">Giờ vào bàn</p>
                       <p className="mt-2 text-base font-black text-gray-900">{new Date(activeSessionOfModalTable.Thoi_gian_bat_dau).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</p>
                     </div>
                     <div className="rounded-3xl bg-white p-4 border border-gray-200 shadow-sm">
-                      <p className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-black">THỜI GIAN ĐANG SỬ DỤNG</p>
+                      <p className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-black">Đã ngồi</p>
                       <p className="mt-2 flex items-center gap-2 text-base font-black text-[#B91C1C]"><Clock size={18} className="text-[#B91C1C]" />{getActiveTimer(activeSessionOfModalTable.Thoi_gian_bat_dau)}</p>
                     </div>
                   </div>
 
                   <div className="rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
                     <div className="flex items-center justify-between mb-4">
-                      <p className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-black">DANH SÁCH MÓN ĐÃ GỌI</p>
+                      <p className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-black">Món đã gọi</p>
                     </div>
                     <div className="space-y-3 max-h-48 overflow-y-auto">
                       {dishesSpentList.length > 0 ? dishesSpentList.map((dl, idx) => (
@@ -2006,13 +1946,13 @@ export default function ReceptionLayout() {
                   <div className="rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                       <div>
-                        <p className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-black">TỔNG TẠM TÍNH</p>
+                        <p className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-black">Tạm tính</p>
                         <p className="mt-2 text-2xl font-black text-gray-900">{sessionCost.toLocaleString()}đ</p>
                       </div>
                       <button
                         onClick={() => setShowClosingConfirm(true)}
                         className="rounded-2xl bg-[#EE3124] px-6 py-3 text-sm font-black uppercase tracking-[0.14em] text-white shadow-xl hover:bg-[#d6281e] transition">
-                        KẾT THÚC PHIÊN & TRẢ BÀN
+                        Kết thúc & trả bàn
                       </button>
                     </div>
 
@@ -2095,7 +2035,7 @@ export default function ReceptionLayout() {
                 <div className="space-y-4 text-center py-4">
                   <AlertCircle size={32} className="mx-auto text-orange-500 animate-pulse animate-spin-slow" />
                   <div>
-                    <h4 className="font-black text-orange-950 text-xs uppercase tracking-wider block">QUY TRÌNH DỌN DẸP BÀN {currentModalTable.Ma_ban}</h4>
+                    <h4 className="font-black text-orange-950 text-xs uppercase tracking-wider block">Dọn bàn {currentModalTable.Ma_ban}</h4>
                     <p className="text-[11px] text-gray-500 px-6 mt-1.5">Chọn trạng thái tương ứng để cập nhật thời gian làm sạch bàn lẩu nấm.</p>
                   </div>
 
@@ -2107,13 +2047,13 @@ export default function ReceptionLayout() {
                       }}
                       className="w-full py-3 bg-orange-500 hover:bg-orange-600 text-white font-extrabold rounded-lg text-xs cursor-pointer shadow-xs transition uppercase flex items-center justify-center space-x-1.5"
                     >
-                      <span>🧹 BẮT ĐẦU DỌN DẸP</span>
+                      <span>Bắt đầu dọn bàn</span>
                     </button>
                   ) : (
                     <div className="space-y-3">
                       <div className="bg-orange-50 p-3 rounded-lg border border-orange-200 text-xs text-orange-850 flex items-center justify-center space-x-2 animate-pulse">
                         <span className="w-2 h-2 rounded-full bg-orange-600 block animate-ping"></span>
-                        <span className="font-bold">ĐANG TIẾN HÀNH DỌN DẸP LAU RỬA...</span>
+                        <span className="font-bold">Đang dọn bàn…</span>
                       </div>
 
                       <button
@@ -2125,7 +2065,7 @@ export default function ReceptionLayout() {
                         }}
                         className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg text-xs cursor-pointer shadow-md transition uppercase"
                       >
-                        ✅ HOÀN THÀNH DỌN DẸP (TRẢ BÀN TRỐNG)
+                        Dọn xong · trả bàn trống
                       </button>
                     </div>
                   )}
@@ -2135,7 +2075,8 @@ export default function ReceptionLayout() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* 5. POPUP MODAL: PRINT MACHINE PIECE PREVIEW (ERP DRAFT PRINT TEMPLATE) */}
       {showFormSampleId && (

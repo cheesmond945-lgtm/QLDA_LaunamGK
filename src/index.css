@@ -1,112 +1,419 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Be+Vietnam+Pro:wght@400;500;600;700;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Ballet:opsz@16..72&display=swap&subset=vietnamese');
 @import "tailwindcss";
 
+/* =====================================================================
+   DESIGN TOKENS — "warm editorial" style (cream paper, brown ink,
+   soft warm shadows) in Gia Khánh brand tones (red + gold).
+   Remapping Tailwind's own tokens restyles every screen at once.
+   ===================================================================== */
 @theme {
-  --font-sans: "Be Vietnam Pro", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Be Vietnam Pro", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  
+  --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-script: "Ballet", "Playfair Display", cursive;
+  --font-heading: "Playfair Display", Georgia, serif;
+  /* No techy monospace — numbers use Poppins with tabular figures instead */
+  --font-mono: "Poppins", ui-sans-serif, system-ui, sans-serif;
+
+  /* Slightly denser spacing scale (default 0.25rem) → less empty space everywhere */
+  --spacing: 0.225rem;
+
+  /* Softer weights: Poppins 800/900 looks shouty */
+  --font-weight-semibold: 600;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 700;
+  --font-weight-black: 700;
+
+  /* Warm shadows (brown-tinted, very soft) */
+  --shadow-xs: 0 1px 2px rgb(60 42 12 / 0.05);
+  --shadow-sm: 0 1px 2px rgb(60 42 12 / 0.04), 0 3px 10px rgb(60 42 12 / 0.05);
+  --shadow-md: 0 4px 14px rgb(60 42 12 / 0.08);
+  --shadow-lg: 0 7px 18px rgb(60 42 12 / 0.10);
+  --shadow-xl: 0 12px 28px rgb(60 42 12 / 0.12);
+  --shadow-2xl: 0 20px 48px rgb(60 42 12 / 0.18);
+  --shadow-inner: inset 0 1px 2px rgb(60 42 12 / 0.05);
+
+  /* Brand */
   --color-brand-red: #EE3124;
   --color-brand-red-dark: #C0271E;
-  --color-brand-gold: #E5BA73;
-  --color-neutral-900: #1F2937;
-  --color-neutral-500: #6B7280;
-  --color-neutral-100: #F5F5F5;
+  --color-brand-gold: #D4A85A;
+  --color-brand-ink: #241A16;
+  --color-brand-cream: #FAF6EF;
+
+  /* Warm neutral scale (replaces cold blue-grey) — darker 400/500 for readability */
+  --color-gray-50: #FBF8F3;
+  --color-gray-100: #F4EEE4;
+  --color-gray-105: #F4EEE4;
+  --color-gray-150: #EEE6D8;
+  --color-gray-200: #E7DDCC;
+  --color-gray-250: #DED2BE;
+  --color-gray-255: #DED2BE;
+  --color-gray-300: #D2C5AE;
+  --color-gray-400: #978B78;
+  --color-gray-405: #978B78;
+  --color-gray-450: #877B68;
+  --color-gray-500: #776B5A;
+  --color-gray-550: #6A5F4F;
+  --color-gray-600: #5C5244;
+  --color-gray-650: #514839;
+  --color-gray-700: #453C30;
+  --color-gray-750: #3A3229;
+  --color-gray-800: #2E2720;
+  --color-gray-805: #2E2720;
+  --color-gray-808: #2E2720;
+  --color-gray-850: #27211B;
+  --color-gray-900: #211C17;
+  --color-gray-950: #17130F;
+
+  /* Fill in non-standard shades used in the code (otherwise they render as nothing) */
+  --color-red-150: #FBD5D0;
+  --color-red-650: #D4291C;
+  --color-red-850: #8A1C14;
+  --color-orange-150: #FDDDBD;
+  --color-orange-850: #7C3410;
+  --color-amber-150: #FCE7B0;
+  --color-yellow-250: #FBE38A;
+  --color-blue-150: #CFE0FC;
+  --color-cyan-150: #C4F0F7;
+  --color-emerald-55: #ECFBF4;
+  --color-emerald-150: #BDF1DA;
+  --color-emerald-605: #059669;
+
+  --color-neutral-900: #211C17;
+  --color-neutral-500: #776B5A;
+  --color-neutral-100: #F4EEE4;
   --color-success: #166534;
   --color-warning: #92400E;
   --color-danger: #DC2626;
   --color-info: #1D4ED8;
 }
 
-/* Custom Scrollbar for better design consistency */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(238, 49, 36, 0.2);
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(238, 49, 36, 0.4);
-}
-
 html, body, #root, #app-cabinet {
-  font-family: "Be Vietnam Pro", "Inter", ui-sans-serif, system-ui, sans-serif !important;
+  font-family: "Poppins", ui-sans-serif, system-ui, sans-serif !important;
+  color: var(--color-gray-800);
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  background: var(--color-brand-cream);
 }
 
-/* Base custom styles to provide transition */
+@layer base {
+  /* Large titles: serif display face */
+  h1, h2 {
+    font-family: var(--font-display);
+    letter-spacing: 0.005em;
+    color: var(--color-gray-900);
+  }
+  table th {
+    letter-spacing: 0.06em;
+  }
+}
+
+/* Numbers line up nicely without a monospace font */
+.font-mono, table td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Readability floor: tiny arbitrary sizes are bumped up (unlayered → wins over utilities) */
+.text-\[8px\] { font-size: 10px; }
+.text-\[9px\] { font-size: 10.5px; }
+.text-\[10px\] { font-size: 11px; }
+.text-\[11px\] { font-size: 11.5px; }
+
+/* Uppercase micro-labels: calmer tracking */
+.tracking-widest { letter-spacing: 0.12em; }
+
+/* Custom scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgb(120 100 70 / 0.25); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(120 100 70 / 0.45); }
+
 button {
-  transition: all 0.2s ease-in-out;
+  transition: all 0.18s ease-in-out;
 }
 input:focus, select:focus, textarea:focus {
   outline: none;
-  border-color: #EE3124;
-  box-shadow: 0 0 0 2px rgba(238, 49, 36, 0.1);
+  border-color: var(--color-brand-gold);
+  box-shadow: 0 0 0 3px rgb(212 168 90 / 0.18);
 }
 
 /* Animations & Transitions for Customer View */
 @keyframes slide-up {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes bounce-in {
-  0% {
-    transform: scale(0.3);
-    opacity: 0;
-  }
-  50% {
-    transform: scale(1.05);
-    opacity: 0.8;
-  }
-  70% {
-    transform: scale(0.9);
-    opacity: 0.9;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
+  0% { transform: scale(0.3); opacity: 0; }
+  50% { transform: scale(1.05); opacity: 0.8; }
+  70% { transform: scale(0.9); opacity: 0.9; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
 @keyframes pulse-red {
-  0%, 100% {
-    transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(238, 49, 36, 0.4);
-  }
-  50% {
-    transform: scale(1.05);
-    box-shadow: 0 0 0 6px rgba(238, 49, 36, 0);
-  }
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(238, 49, 36, 0.4); }
+  50% { transform: scale(1.05); box-shadow: 0 0 0 6px rgba(238, 49, 36, 0); }
 }
 
-.animate-slide-up {
-  animation: slide-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.animate-slide-up { animation: slide-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-bounce-in { animation: bounce-in 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+.animate-pulse-red { animation: pulse-red 2s infinite ease-in-out; }
+
+.hide-scrollbar::-webkit-scrollbar { display: none; }
+.hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Playfair defaults to old-style numerals ("B01" reads like "Bo1") → force lining figures */
+h1, h2, h3, h4, .font-display, .font-heading {
+  font-variant-numeric: lining-nums;
 }
 
-.animate-bounce-in {
-  animation: bounce-in 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+/* Table headers and in-row action buttons never wrap word-by-word */
+table th,
+table td button,
+table td .rounded-full {
+  white-space: nowrap;
 }
 
-.animate-pulse-red {
-  animation: pulse-red 2s infinite ease-in-out;
+/* ===================== 2.5D FLOOR PLAN ===================== */
+/* Floor: tilted plane seen at an angle */
+.floor-3d {
+  perspective: 1800px;
+  perspective-origin: 50% 0%;
+}
+.floor-3d-plane {
+  transform: rotateX(9deg) scale(0.95);
+  transform-origin: 50% 0%;
+  transform-style: preserve-3d;
+}
+@media (max-width: 767px) {
+  .floor-3d-plane { transform: none; }
 }
 
-/* Custom scroll bar for recommendations horizontal list */
-.hide-scrollbar::-webkit-scrollbar {
-  display: none;
+/* Raised table block: top face + extruded side (thickness) + ground shadow */
+.table-3d {
+  --lift: 0px;
+  --depth: 7px;
+  display: block;
+  border-radius: 1rem;
+  transform: translateY(calc(var(--lift) * -1));
+  transition: transform 0.18s ease, filter 0.18s ease;
 }
-.hide-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+.table-3d .table-3d-top {
+  box-shadow: none;
+  transition: box-shadow 0.18s ease;
 }
+.table-3d::after { display: none; }
+.table-3d {
+  box-shadow:
+    0 var(--depth) 0 var(--side),
+    0 calc(var(--depth) + 10px) 18px -6px rgb(60 42 12 / 0.35);
+}
+.table-3d:hover {
+  --lift: 4px;
+  box-shadow:
+    0 calc(var(--depth) + 4px) 0 var(--side),
+    0 calc(var(--depth) + 18px) 24px -8px rgb(60 42 12 / 0.40);
+}
+.table-3d:active {
+  --lift: -3px;
+  box-shadow:
+    0 calc(var(--depth) - 3px) 0 var(--side),
+    0 8px 12px -6px rgb(60 42 12 / 0.30);
+}
+.table-3d:focus-visible {
+  outline: 3px solid rgb(212 168 90 / 0.6);
+  outline-offset: 4px;
+}
+
+/* Hotpot steam */
+@keyframes steam-rise {
+  0% { transform: translateY(2px); opacity: 0; }
+  30% { opacity: 0.9; }
+  100% { transform: translateY(-5px); opacity: 0; }
+}
+.hotpot-steam path { animation: steam-rise 1.8s ease-out infinite; }
+.hotpot-steam path:nth-child(2) { animation-delay: 0.6s; }
+
+/* Stairs block: stacked steps with depth */
+.stairs-3d .step {
+  height: 9px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #EFE6D6, #DCCDB3);
+  box-shadow: 0 3px 0 #BFAE8F;
+  margin-inline: auto;
+}
+
+/* ===================== ISOMETRIC BUILDING ===================== */
+.iso-floor {
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(.22, 1, .36, 1), filter 0.22s ease;
+  outline: none;
+}
+.iso-floor:hover { transform: translate(6px, -4px); }
+.iso-floor.is-active { transform: translate(10px, -6px); filter: drop-shadow(0 10px 14px rgb(238 49 36 / 0.22)); }
+.iso-floor:focus-visible { filter: drop-shadow(0 0 0 3px rgb(212 168 90 / 0.8)); }
+.iso-floor-label {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
+}
+.iso-floor-meta {
+  font-family: var(--font-sans);
+  font-size: 11px;
+}
+
+/* floor plan swap animation */
+@keyframes floor-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.floor-enter { animation: floor-enter 0.35s cubic-bezier(.22, 1, .36, 1); }
+
+/* ===================== 3D FLOOR LABELS ===================== */
+.f3d-label {
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgb(255 255 255 / 0.94);
+  border: 1px solid #E7DDCC;
+  border-radius: 999px;
+  padding: 2px 8px;
+  box-shadow: 0 6px 14px -6px rgb(60 42 12 / 0.35);
+  font-family: "Poppins", sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  transition: transform .15s ease, opacity .2s ease;
+}
+.f3d-label:hover { transform: translateY(-2px); border-color: #EE3124; border-radius: 12px; z-index: 10; }
+.f3d-label .f3d-sub { display: none; }
+.f3d-label:hover .f3d-sub { display: block; }
+.f3d-chip.f3d-dot { width: 7px; height: 7px; padding: 0; background: #10B981 !important; box-shadow: 0 0 0 2px #D1FAE5; }
+.f3d-label-row { display: flex; align-items: center; gap: 6px; justify-content: center; }
+.f3d-label-row b {
+  font-family: "Playfair Display", serif;
+  font-variant-numeric: lining-nums;
+  font-size: 13px;
+  color: #241A16;
+}
+.f3d-chip { font-size: 10px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
+.f3d-sub { font-size: 10px; color: #8A6420; margin-top: 1px; }
+.f3d-zone {
+  pointer-events: none;
+  font-family: "Poppins", sans-serif;
+  font-size: 10.5px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: #5C5244;
+  background: rgb(255 255 255 / 0.8);
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+.f3d-zone-door { color: #C0271E; }
+.f3d-zone-leaf { color: #047857; }
+.f3d-zone-desk { color: #8A6420; background: rgb(255 255 255 / 0.92); }
+.f3d-zone-xmas { color: #8E2620; background: rgb(255 250 240 / 0.95); border: 1px solid #D9B766; }
+
+/* search match in the 3D view: gold highlight, nothing else is dimmed */
+.f3d-label.is-highlight { border-color: #D4A85A; box-shadow: 0 0 0 3px rgb(212 168 90 / 0.35), 0 6px 14px -6px rgb(60 42 12 / 0.35); }
+
+/* ---------- Phone mock-up for the customer app on desktop ---------- */
+.phone-stage {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 16px;
+  background: #ffffff;
+}
+.phone-device {
+  width: 372px;
+  height: min(800px, calc(100vh - 56px));
+  padding: 10px;
+  border-radius: 54px;
+  background: #1c1a19;
+  box-shadow:
+    0 0 0 2px #3a3634,
+    0 40px 80px -30px rgb(60 30 10 / 0.45),
+    0 18px 36px -18px rgb(60 30 10 / 0.35);
+  flex-shrink: 0;
+}
+.phone-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 44px;
+  overflow: hidden;
+  background: var(--phone-bottom-bg, #ffffff);
+}
+.phone-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-top: 0;
+}
+.phone-scroll .min-h-screen { min-height: 100%; }
+.phone-island {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  width: 104px;
+  height: 30px;
+  margin-left: -52px;
+  border-radius: 999px;
+  background: #0d0c0c;
+  z-index: 100;
+  pointer-events: none;
+}
+.phone-home {
+  position: absolute;
+  bottom: 9px;
+  left: 50%;
+  width: 134px;
+  height: 5px;
+  margin-left: -67px;
+  border-radius: 999px;
+  background: rgb(20 18 17 / 0.85);
+  z-index: 100;
+  pointer-events: none;
+}
+.phone-status {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 50px;
+  padding: 0 30px 0 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 600 15px/1 'Poppins', system-ui, sans-serif;
+  color: var(--phone-status-fg, #1c1a19);
+  background: var(--phone-status-bg, #ffffff);
+  z-index: 99;
+  transition: background .25s, color .25s;
+}
+.phone-status-icons { display: inline-flex; align-items: center; gap: 6px; }
+.phone-status-icons svg { fill: currentColor; }
+/* the area between the status bar and the home indicator acts as the browser window:
+   its transform makes every position:fixed bar inside stick to it */
+.phone-viewport {
+  position: absolute;
+  top: 50px;
+  bottom: 24px;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+
+/* Table modal: soften the older sections (booked / live session / cleaning) to the new style */
+.table-modal .uppercase { text-transform: none; letter-spacing: normal; }
+.table-modal .font-black { font-weight: 600; }
+.table-modal .rounded-3xl { border-radius: 1rem; }
+
+.phone-scroll #app-cabinet { background: var(--phone-bottom-bg, #fbf8f3); }
+.phone-scroll #customer-root-wrapper { min-height: 100%; }
+
+/* A screen that is exactly one viewport tall (customer welcome): never needs scrolling */
+.screen-fit { height: 100vh; height: 100dvh; }
+.phone-scroll .screen-fit { height: calc(min(800px, 100vh - 56px) - 94px); }

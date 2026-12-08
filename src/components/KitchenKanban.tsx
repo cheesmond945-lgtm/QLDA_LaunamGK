@@ -7,13 +7,14 @@ import React, { useState } from 'react';
 import { useRestaurantStore } from '../data/store';
 import { OrderItemStatus, DishStatus } from '../types';
 import { ChefHat, FileText, Check, Play, CheckCircle, ShieldAlert, AlertTriangle, Search, BookOpen, Layers, Info, List, Tag, Filter } from 'lucide-react';
-import { OrderItemRow } from './SharedUI';
+import { OrderItemRow, ITEM_STATUS, tableOfOrderLine, niceDishName } from './SharedUI';
 
 export default function KitchenKanban() {
   const {
     orderDetails,
     dishes,
     sessions,
+    orders,
     categories,
     recipes,
     materials,
@@ -33,12 +34,13 @@ export default function KitchenKanban() {
   const [selectedTableFilter, setSelectedTableFilter] = useState<string>('all');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
 
+  const tableOf = (item: typeof orderDetails[0]) => tableOfOrderLine(item, orders, sessions);
   const uniqueTables = Array.from(new Set(tables.map(t => t.Ma_ban))).sort();
 
   // Filter items based on dropdowns
   const filteredOrderDetails = orderDetails.filter(item => {
     const dish = dishes.find(d => d.Ma_mon === item.Ma_mon);
-    const tableCode = item.Ma_hd_dat_mon.split('_')[1] || '';
+    const tableCode = tableOf(item);
     
     const matchesTable = selectedTableFilter === 'all' || tableCode === selectedTableFilter;
     const matchesCategory = selectedCategoryFilter === 'all' || dish?.Ma_danh_muc === selectedCategoryFilter;
@@ -50,7 +52,11 @@ export default function KitchenKanban() {
   const pendingItems = filteredOrderDetails.filter(od => od.Trang_thai_mon === OrderItemStatus.DANG_CHO);
   const cookingItems = filteredOrderDetails.filter(od => od.Trang_thai_mon === OrderItemStatus.DANG_CHE_BIEN);
   const completedItems = filteredOrderDetails.filter(od => od.Trang_thai_mon === OrderItemStatus.DA_HOAN_THANH);
-  const servedItems = filteredOrderDetails.filter(od => od.Trang_thai_mon === OrderItemStatus.DA_PHUC_VU);
+  // Served column: only today, newest first (older dishes live in the bill history)
+  const todayKey = new Date().toDateString();
+  const servedToday = filteredOrderDetails
+    .filter(od => od.Trang_thai_mon === OrderItemStatus.DA_PHUC_VU && new Date(od.Thoi_gian_dat).toDateString() === todayKey)
+    .sort((x, y) => y.Thoi_gian_dat.localeCompare(x.Thoi_gian_dat));
 
   const handleUpdateStatus = (detailId: string, nextStatus: OrderItemStatus) => {
     setKitchenError(null);
@@ -70,48 +76,50 @@ export default function KitchenKanban() {
     }
   };
 
-  return (
-    <div className="space-y-6 text-sm font-sans" id="kitchen-view-root">
-      {/* Title Header with tab switchers */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-5 rounded-xl border border-gray-100 gap-3 shadow-sm" id="kitchen-header">
-        <div>
-          <h2 className="text-xl font-display font-bold text-gray-800 tracking-wide flex items-center space-x-2">
-            <ChefHat className="text-[#EE3124]" />
-            <span>Khu Vực Bếp Chế Biến</span>
-          </h2>
-          <p className="text-xs text-gray-400 mt-1 uppercase tracking-widest font-mono">Kitchen Order Queue & Stock Locks (UC13, UC15)</p>
-        </div>
+  const COLUMNS = [
+    { id: 'col-pending', status: OrderItemStatus.DANG_CHO, title: 'Chờ bếp', items: pendingItems, empty: 'Chưa có món mới.', actions: true },
+    { id: 'col-cooking', status: OrderItemStatus.DANG_CHE_BIEN, title: 'Đang nấu', items: cookingItems, empty: 'Không có món nào đang nấu.', actions: true },
+    { id: 'col-completed', status: OrderItemStatus.DA_HOAN_THANH, title: 'Chờ bưng', items: completedItems, empty: 'Món nấu xong sẽ chờ phục vụ bưng ở đây.', actions: false },
+    { id: 'col-served', status: OrderItemStatus.DA_PHUC_VU, title: 'Đã lên món hôm nay', items: servedToday, empty: 'Hôm nay chưa lên món nào.', actions: false },
+  ];
 
-        {/* Kanban vs Menu Lookup Toggles */}
-        <div className="flex border border-gray-250 rounded-lg p-0.5 text-xs bg-gray-50">
-          <button
-            onClick={() => { setKitchenError(null); setActiveTab('kanban'); }}
-            className={`px-3 py-1.5 rounded-md font-bold transition flex items-center space-x-1 cursor-pointer ${
-              activeSubTab === 'kanban' ? 'bg-[#EE3124] text-white shadow-sm' : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            <Layers size={13} />
-            <span>KANBAN CHẾ BIẾN</span>
-          </button>
-          <button
-            onClick={() => { setKitchenError(null); setActiveTab('lookup'); }}
-            className={`px-3 py-1.5 rounded-md font-bold transition flex items-center space-x-1 cursor-pointer ${
-              activeSubTab === 'lookup' ? 'bg-[#EE3124] text-white shadow-sm' : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            <BookOpen size={13} />
-            <span>TRA CỨU THỰC ĐƠN & ĐỊNH LƯỢNG</span>
-          </button>
+  return (
+    <div className="space-y-4 text-sm" id="kitchen-view-root">
+      {/* Header — same language as the waiter / reception pages */}
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-3 flex flex-wrap items-center gap-3" id="kitchen-header">
+        <div className="mr-auto">
+          <h2 className="font-display text-xl font-semibold text-gray-900 leading-tight">Bếp</h2>
+          <p className="text-[12.5px] text-gray-500">
+            {pendingItems.length} món chờ · {cookingItems.length} đang nấu · {completedItems.length} chờ bưng
+          </p>
+        </div>
+        <div className="flex items-center rounded-full bg-gray-100 p-1 gap-1" role="tablist">
+          {([
+            ['kanban', 'Món cần làm'],
+            ['lookup', 'Công thức & định lượng'],
+          ] as const).map(([k, l]) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={activeSubTab === k}
+              onClick={() => { setKitchenError(null); setActiveTab(k); }}
+              className={`h-9 px-4 rounded-full text-[13px] cursor-pointer whitespace-nowrap transition ${
+                activeSubTab === k ? 'bg-white text-gray-900 font-semibold shadow-sm' : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              {l}
+            </button>
+          ))}
         </div>
       </div>
 
       {kitchenError && (
-        <div className="p-4 bg-red-50 border-l-4 border-red-600 text-red-800 text-xs flex justify-between items-center rounded-xl" id="kitchen-error-msg">
-          <div className="flex items-start space-x-2">
-            <ShieldAlert size={18} className="shrink-0 mt-0.5" />
+        <div className="px-4 py-3 bg-red-50 border border-red-100 text-red-800 text-[13px] flex justify-between items-center gap-3 rounded-2xl" id="kitchen-error-msg">
+          <div className="flex items-start gap-2">
+            <ShieldAlert size={18} className="shrink-0 mt-0.5 text-[#EE3124]" />
             <div>
-              <p className="font-bold">Cập nhật chế biến bị từ chối!</p>
-              <p className="font-light mt-0.5">{kitchenError}</p>
+              <p className="font-semibold">Không nhận nấu được</p>
+              <p className="text-[12.5px] mt-0.5">{kitchenError}</p>
             </div>
           </div>
           <button
@@ -119,184 +127,89 @@ export default function KitchenKanban() {
               logSystemAction('YÊU CẦU CẢNH BÁO KHẨN CẤP', `Thiếu tồn kho nguyên liệu nấu ăn: ${kitchenError}`);
               alert('Đã gửi thông báo cảnh báo đến bộ phận Kho và Quản lý!');
             }}
-            className="px-4 py-2 bg-[#EE3124] hover:bg-[#C0271E] text-white font-extrabold text-[10px] rounded-xl tracking-wider cursor-pointer uppercase shrink-0 transition ml-4 shadow-xs"
+            className="h-9 px-4 bg-[#EE3124] hover:bg-[#C0271E] text-white text-[12.5px] font-medium rounded-full cursor-pointer shrink-0 transition"
           >
-            Gửi cảnh báo
+            Báo kho
           </button>
         </div>
       )}
 
-      {/* KANBAN BOARD SCREEN STATE */}
+      {/* KANBAN BOARD */}
       {activeSubTab === 'kanban' && (
-        <div className="space-y-4">
-          {/* Filters Bar */}
-          <div className="flex flex-col sm:flex-row gap-4 p-4 bg-white rounded-xl border border-gray-150 shadow-xs" id="kitchen-kanban-filters">
-            <div className="flex items-center space-x-2 text-xs font-bold text-gray-500 uppercase tracking-wide">
-              <Filter size={14} className="text-[#EE3124]" />
-              <span>Bộ lọc đơn bếp:</span>
-            </div>
-            
-            <div className="flex flex-1 flex-col sm:flex-row gap-3">
-              {/* Table Filter */}
-              <div className="flex-1 flex items-center space-x-2">
-                <span className="text-[11px] font-semibold text-gray-400 shrink-0">Bàn ăn:</span>
-                <select
-                  value={selectedTableFilter}
-                  onChange={(e) => setSelectedTableFilter(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold focus:outline-none focus:border-[#EE3124] focus:ring-1 focus:ring-[#EE3124] bg-white cursor-pointer"
-                >
-                  <option value="all">Tất cả bàn ăn</option>
-                  {uniqueTables.map(tCode => (
-                    <option key={tCode} value={tCode}>Bàn {tCode}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Category Filter */}
-              <div className="flex-1 flex items-center space-x-2">
-                <span className="text-[11px] font-semibold text-gray-400 shrink-0">Danh mục:</span>
-                <select
-                  value={selectedCategoryFilter}
-                  onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold focus:outline-none focus:border-[#EE3124] focus:ring-1 focus:ring-[#EE3124] bg-white cursor-pointer"
-                >
-                  <option value="all">Tất cả danh mục</option>
-                  {categories.map(cat => (
-                    <option key={cat.Ma_danh_muc} value={cat.Ma_danh_muc}>{cat.Ten_danh_muc}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
+        <div className="space-y-3">
+          {/* Filters */}
+          <div className="flex flex-wrap items-center gap-2" id="kitchen-kanban-filters">
+            <label className="flex items-center gap-1.5 h-10 pl-3.5 pr-2 rounded-full bg-white border border-gray-200 text-[13px] text-gray-600">
+              Bàn
+              <select
+                value={selectedTableFilter}
+                onChange={(e) => setSelectedTableFilter(e.target.value)}
+                className="bg-transparent border-none text-[13px] font-medium text-gray-900 focus:outline-none cursor-pointer"
+              >
+                <option value="all">Tất cả</option>
+                {uniqueTables.map(tCode => (
+                  <option key={tCode} value={tCode}>{tCode}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1.5 h-10 pl-3.5 pr-2 rounded-full bg-white border border-gray-200 text-[13px] text-gray-600">
+              Danh mục
+              <select
+                value={selectedCategoryFilter}
+                onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+                className="bg-transparent border-none text-[13px] font-medium text-gray-900 focus:outline-none cursor-pointer"
+              >
+                <option value="all">Tất cả</option>
+                {categories.map(cat => (
+                  <option key={cat.Ma_danh_muc} value={cat.Ma_danh_muc}>{cat.Ten_danh_muc}</option>
+                ))}
+              </select>
+            </label>
+            {(selectedTableFilter !== 'all' || selectedCategoryFilter !== 'all') && (
+              <button
+                onClick={() => { setSelectedTableFilter('all'); setSelectedCategoryFilter('all'); }}
+                className="h-10 px-3.5 rounded-full text-[12.5px] text-gray-600 hover:text-gray-900 hover:bg-white cursor-pointer"
+              >
+                Bỏ lọc
+              </button>
+            )}
           </div>
 
-          {/* Columns grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5" id="kitchen-kanban-board">
-            
-            {/* Column 1: Chờ chế biến */}
-            <div className="bg-gray-50/50 p-4 rounded-2xl border border-gray-200 flex flex-col h-[525px]" id="col-pending">
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="font-display font-extrabold text-orange-700 uppercase tracking-widest text-[11px] flex items-center space-x-1.5">
-                  <span className="w-2 h-2 rounded-full bg-orange-500"></span>
-                  <span>Chờ chế biến</span>
-                </h3>
-                <span className="px-2 py-0.5 rounded-md bg-orange-100 text-orange-800 font-mono font-bold text-[10px]">{pendingItems.length}</span>
-              </div>
-
-              {/* Content items pending */}
-              <div className="flex-1 overflow-y-auto space-y-3 pr-1" id="pending-items-overflow">
-                {pendingItems.map((item) => {
-                  const dish = dishes.find(d => d.Ma_mon === item.Ma_mon);
-                  return (
-                    <OrderItemRow
-                      key={item.Ma_detail_id}
-                      item={item}
-                      dishName={dish?.Ten_mon || 'Không rõ món'}
-                      onStatusChange={(nextStatus) => handleUpdateStatus(item.Ma_detail_id, nextStatus)}
-                    />
-                  );
-                })}
-
-                {pendingItems.length === 0 && (
-                  <div className="h-full flex items-center justify-center text-center text-gray-400 text-xs italic py-16">
-                    Đang trống hàng nấu.
+          {/* Columns */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3" id="kitchen-kanban-board">
+            {COLUMNS.map(col => {
+              const meta = ITEM_STATUS[col.status];
+              return (
+                <div key={col.id} className="bg-white/60 rounded-2xl border border-gray-200 flex flex-col h-[calc(100vh-250px)] min-h-[420px]" id={col.id}>
+                  <div className="flex justify-between items-center px-3.5 pt-3 pb-2.5">
+                    <h3 className="text-[13.5px] font-semibold text-gray-900 flex items-center gap-2">
+                      <span className={`w-2 h-2 rounded-full ${meta.dot}`} />
+                      {col.title}
+                    </h3>
+                    <span className={`min-w-6 h-6 px-2 rounded-full border text-[12px] font-medium inline-flex items-center justify-center ${meta.chip}`}>{col.items.length}</span>
                   </div>
-                )}
-              </div>
-            </div>
-
-            {/* Column 2: Đang nấu */}
-            <div className="bg-gray-50/50 p-4 rounded-2xl border border-gray-200 flex flex-col h-[525px]" id="col-cooking">
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="font-display font-extrabold text-blue-700 uppercase tracking-widest text-[11px] flex items-center space-x-1.5">
-                  <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping"></span>
-                  <span>Đang nấu</span>
-                </h3>
-                <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 font-mono font-bold text-[10px]">{cookingItems.length}</span>
-              </div>
-
-              <div className="flex-1 overflow-y-auto space-y-3 pr-1" id="cooking-items-overflow">
-                {cookingItems.map((item) => {
-                  const dish = dishes.find(d => d.Ma_mon === item.Ma_mon);
-                  return (
-                    <OrderItemRow
-                      key={item.Ma_detail_id}
-                      item={item}
-                      dishName={dish?.Ten_mon || 'Không rõ món'}
-                      onStatusChange={(nextStatus) => handleUpdateStatus(item.Ma_detail_id, nextStatus)}
-                    />
-                  );
-                })}
-
-                {cookingItems.length === 0 && (
-                  <div className="h-full flex items-center justify-center text-center text-gray-400 text-xs italic py-16">
-                    Không có món nào đang nấu.
+                  <div className="flex-1 overflow-y-auto space-y-2 px-2.5 pb-2.5 hide-scrollbar">
+                    {col.items.map(item => {
+                      const dish = dishes.find(d => d.Ma_mon === item.Ma_mon);
+                      return (
+                        <OrderItemRow
+                          key={item.Ma_detail_id}
+                          item={item}
+                          dishName={dish?.Ten_mon || 'Không rõ món'}
+                          image={dish?.Anh_mon}
+                          tableId={tableOf(item)}
+                          showActions={col.actions}
+                          onStatusChange={col.actions ? (nextStatus) => handleUpdateStatus(item.Ma_detail_id, nextStatus) : undefined}
+                        />
+                      );
+                    })}
+                    {col.items.length === 0 && (
+                      <div className="h-full flex items-center justify-center text-center text-gray-400 text-[12.5px] px-4 py-12">{col.empty}</div>
+                    )}
                   </div>
-                )}
-              </div>
-            </div>
-
-            {/* Column 3: Chờ bưng lên */}
-            <div className="bg-gray-50/50 p-4 rounded-2xl border border-gray-200 flex flex-col h-[525px]" id="col-completed">
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="font-display font-extrabold text-cyan-700 uppercase tracking-widest text-[11px] flex items-center space-x-1.5">
-                  <span className="w-2 h-2 rounded-full bg-cyan-500"></span>
-                  <span>Chờ bưng lên</span>
-                </h3>
-                <span className="px-2 py-0.5 rounded-md bg-cyan-100 text-cyan-800 font-mono font-bold text-[10px]">{completedItems.length}</span>
-              </div>
-
-              <div className="flex-1 overflow-y-auto space-y-3 pr-1" id="completed-items-overflow">
-                {completedItems.map((item) => {
-                  const dish = dishes.find(d => d.Ma_mon === item.Ma_mon);
-                  return (
-                    <OrderItemRow
-                      key={item.Ma_detail_id}
-                      item={item}
-                      dishName={dish?.Ten_mon || 'Không rõ món'}
-                      showActions={false}
-                    />
-                  );
-                })}
-
-                {completedItems.length === 0 && (
-                  <div className="h-full flex items-center justify-center text-center text-gray-400 text-xs italic py-16">
-                    Chờ món từ bếp.
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Column 4: Đã phục vụ */}
-            <div className="bg-gray-50/50 p-4 rounded-2xl border border-gray-200 flex flex-col h-[525px]" id="col-served">
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="font-display font-extrabold text-green-700 uppercase tracking-widest text-[11px] flex items-center space-x-1.5">
-                  <span className="w-2 h-2 rounded-full bg-green-500"></span>
-                  <span>Đã phục vụ</span>
-                </h3>
-                <span className="px-2 py-0.5 rounded-md bg-green-100 text-green-800 font-mono font-bold text-[10px]">{servedItems.length}</span>
-              </div>
-
-              <div className="flex-1 overflow-y-auto space-y-3 pr-1" id="served-items-overflow">
-                {servedItems.map((item) => {
-                  const dish = dishes.find(d => d.Ma_mon === item.Ma_mon);
-                  return (
-                    <OrderItemRow
-                      key={item.Ma_detail_id}
-                      item={item}
-                      dishName={dish?.Ten_mon || 'Không rõ món'}
-                      showActions={false}
-                    />
-                  );
-                })}
-
-                {servedItems.length === 0 && (
-                  <div className="h-full flex items-center justify-center text-center text-gray-400 text-xs italic py-16">
-                    Chưa phục vụ món nào.
-                  </div>
-                )}
-              </div>
-            </div>
-
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -395,14 +308,14 @@ export default function KitchenKanban() {
                         <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 border border-gray-150 bg-gray-50">
                           <img
                             src={dish.Anh_mon}
-                            alt={dish.Ten_mon}
+                            alt={niceDishName(dish.Ten_mon)}
                             className="w-full h-full object-cover"
                             referrerPolicy="no-referrer"
                           />
                         </div>
                         <div className="truncate">
                           <h4 className={`text-xs font-bold leading-tight truncate ${isSelected ? 'text-[#EE3124]' : 'text-gray-800'}`}>
-                            {dish.Ten_mon}
+                            {niceDishName(dish.Ten_mon)}
                           </h4>
                           <div className="flex items-center space-x-1.5 mt-1">
                             <span className="text-[9px] font-semibold text-gray-400 capitalize">{dishCat}</span>
@@ -461,7 +374,7 @@ export default function KitchenKanban() {
                       <div className="w-20 h-20 rounded-xl overflow-hidden border border-gray-150 shrink-0 bg-gray-50 shadow-sm">
                         <img
                           src={selectedDish.Anh_mon}
-                          alt={selectedDish.Ten_mon}
+                          alt={niceDishName(selectedDish.Ten_mon)}
                           className="w-full h-full object-cover"
                           referrerPolicy="no-referrer"
                         />
@@ -480,7 +393,7 @@ export default function KitchenKanban() {
                           </span>
                         </div>
                         <h3 className="text-base font-bold text-gray-850 leading-snug">
-                          {selectedDish.Ten_mon}
+                          {niceDishName(selectedDish.Ten_mon)}
                         </h3>
                         <p className="text-[11px] text-gray-400 italic font-light line-clamp-2">
                           {selectedDish.Mo_ta || 'Không tìm thấy mô tả chi tiết cho món ăn này.'}
@@ -575,7 +488,7 @@ export default function KitchenKanban() {
                             💡 Khấu hao tự động
                           </p>
                           <p className="font-light">
-                            Khi bạn nhấn nút <strong>"DUYỆT NẤU / TRỪ KHO"</strong> bên màn hình Kanban, hệ thống sẽ thực hiện bóc tách tự động định mức này để khấu trừ số lượng vật tư thực tế tương ứng trong kho hàng.
+                            Khi bạn nhấn nút <strong>“Nhận nấu · trừ kho”</strong> bên màn hình Kanban, hệ thống sẽ thực hiện bóc tách tự động định mức này để khấu trừ số lượng vật tư thực tế tương ứng trong kho hàng.
                           </p>
                         </div>
                       </div>

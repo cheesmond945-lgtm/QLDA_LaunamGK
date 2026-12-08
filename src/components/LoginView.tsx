@@ -69,7 +69,6 @@ export default function LoginView() {
 
           <div className="mb-8 text-center">
             <h2 className="text-2xl font-display font-bold text-brand-red tracking-wide">ĐĂNG NHẬP HỆ THỐNG</h2>
-            <p className="text-xs text-gray-400 mt-1 uppercase tracking-widest">Cozy Mushroom Hotpot Portal</p>
           </div>
 
           {errorMsg && (

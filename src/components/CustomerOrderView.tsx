@@ -6,6 +6,8 @@
 import React, { useState, useEffect } from 'react';
 import { useRestaurantStore } from '../data/store';
 import { DishStatus, OrderItemStatus } from '../types';
+import { ITEM_STATUS } from './SharedUI';
+import AuspiciousCloud from './AuspiciousCloud';
 import { Phone, Users, Plus, Minus, ShoppingCart, Check, Clock, ChevronRight, ArrowLeft, Send, Heart, BookOpen, Trash2, Search, X, Home, Sparkles, MessageCircle, LogOut } from 'lucide-react';
 
 // Circular Official Brand Logo matching the uploaded image perfectly
@@ -169,9 +171,22 @@ export default function CustomerOrderView() {
   const [detailQuantity, setDetailQuantity] = useState(1);
   const [dishNotes, setDishNotes] = useState('');
 
-  // Scroll to top handler
+  // Desktop phone mock-up: the status bar takes the colour of the current screen
+  useEffect(() => {
+    const red = activeStep === 'phone';
+    document.documentElement.style.setProperty('--phone-status-bg', '#ffffff');
+    document.documentElement.style.setProperty('--phone-status-fg', '#1c1a19');
+    document.documentElement.style.setProperty('--phone-bottom-bg', red ? '#8E0F15' : '#ffffff');
+    // real phones: tint the browser/status bar the same colour as the screen top
+    let meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
+    if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; document.head.appendChild(meta); }
+    meta.content = '#ffffff';
+  }, [activeStep]);
+
+  // Scroll to top handler (also inside the desktop phone mock-up)
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.getElementById('phone-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleLeaveTable = () => {
@@ -278,13 +293,15 @@ export default function CustomerOrderView() {
     .sort((a, b) => a.Thu_tu_hien_thi - b.Thu_tu_hien_thi);
   const [selectedCatId, setSelectedCatId] = useState('all');
 
+  // Customers only see dishes that can be ordered right now (out-of-stock / stopped dishes are hidden)
   const activeCategoryDishes = (catId: string) => {
-    let list = dishes;
+    const orderable = dishes.filter(d => d.Trang_thai === DishStatus.CON_PHUC_VU);
+    let list = orderable;
     if (catId === 'all') {
       const activeCatIds = activeTabsCategories.map(c => c.Ma_danh_muc);
-      list = dishes.filter(d => activeCatIds.includes(d.Ma_danh_muc));
+      list = orderable.filter(d => activeCatIds.includes(d.Ma_danh_muc));
     } else {
-      list = dishes.filter(d => d.Ma_danh_muc === catId);
+      list = orderable.filter(d => d.Ma_danh_muc === catId);
     }
 
     if (searchQuery.trim()) {
@@ -488,61 +505,10 @@ export default function CustomerOrderView() {
     }
   }, [categories]);
 
-  // Floating widgets JSX
-  const renderFloatingWidgets = () => {
-    if (activeStep === 'phone') return null;
-
-    const totalQty = cart.reduce((sum, item) => sum + item.quantity, 0);
-
-    return (
-      <>
-        {/* Hotline Widget (Bottom Left) */}
-        <div className="fixed bottom-20 left-4 z-40 hidden md:block">
-          <a 
-            href="tel:19000056" 
-            className="flex items-center space-x-2 bg-[#800F14] hover:bg-[#EE3124] text-white px-4 py-2.5 rounded-full shadow-lg transition-all transform hover:scale-105 active:scale-95"
-          >
-            <Phone size={14} className="animate-bounce" />
-            <span className="text-xs font-black tracking-wider">1900 0056</span>
-          </a>
-        </div>
-
-        {/* Assistant and Cart Widgets (Bottom Right) */}
-        <div className="fixed bottom-20 right-4 z-40 flex flex-col space-y-3 items-end">
-          <button
-            onClick={() => {
-              setAssistantMode('home');
-              setAssistantFilter('');
-              setIsAssistantOpen(true);
-            }}
-            className="w-14 h-14 bg-[#EE3124] hover:bg-[#800F14] text-white rounded-full flex items-center justify-center shadow-2xl relative transition-transform transform hover:scale-110 active:scale-95"
-            title="Trợ lý gợi ý món"
-            aria-label="Mở trợ lý gợi ý món"
-          >
-            <MessageCircle size={24} />
-            <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-[#FFE600] text-[#800F14] border-2 border-white flex items-center justify-center shadow-md">
-              <Sparkles size={10} />
-            </span>
-          </button>
-
-          {/* Floating Cart Button */}
-          {activeStep !== 'cart' && activeStep !== 'dish_detail' && (
-            <button
-              onClick={() => setActiveStep('cart')}
-              className="w-14 h-14 bg-[#EE3124] hover:bg-[#800F14] text-white rounded-full flex items-center justify-center shadow-2xl relative transition-transform transform hover:scale-110 active:scale-95 animate-pulse-red"
-              title="Xem giỏ hàng"
-            >
-              <ShoppingCart size={24} />
-              {totalQty > 0 && (
-                <span className="absolute -top-1 -right-1 bg-[#FFE600] text-[#800F14] font-mono font-black text-[10px] w-6 h-6 rounded-full flex items-center justify-center border-2 border-white shadow-md">
-                  {totalQty}
-                </span>
-              )}
-            </button>
-          )}
-        </div>
-      </>
-    );
+  const openAssistant = () => {
+    setAssistantMode('home');
+    setAssistantFilter('');
+    setIsAssistantOpen(true);
   };
 
   const renderAssistantModal = () => {
@@ -750,775 +716,612 @@ export default function CustomerOrderView() {
     );
   };
 
-  // Header Brand Navigation Bar (Responsive website layout)
-  const renderHeader = () => {
+  // ---------- display helpers (mobile-first UI) ----------
+  /** "KHOAI MÔN CHIÊN" → "Khoai môn chiên"; leaves normal names untouched */
+  const niceName = (name: string) => {
+    if (!name) return '';
+    const letters = name.replace(/[^A-Za-zÀ-ỹ]/g, '');
+    if (letters && letters === letters.toUpperCase()) {
+      const lower = name.toLowerCase();
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    }
+    return name;
+  };
+  /** Hide the generic auto-generated description ("<name> chế biến từ nguyên liệu tươi…") in lists */
+  const shortDesc = (dish: any) => {
+    const d = (dish.Mo_ta || '').trim();
+    if (!d) return '';
+    if (removeDiacritics(d).toLowerCase().startsWith(removeDiacritics(dish.Ten_mon).toLowerCase())) return '';
+    return d;
+  };
+  const qtyInCart = (dishId: string) => cart.find(c => c.dishId === dishId)?.quantity || 0;
+  const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
+  const currentTable = tables.find(t => t.Ma_ban === tableId);
+  const isOut = (dish: any) => dish.Trang_thai === DishStatus.HET_MON || dish.Trang_thai === DishStatus.NGUNG_PHUC_VU;
+  const openDish = (dishId: string) => {
+    setSelectedDishId(dishId);
+    setDetailQuantity(1);
+    setDishNotes('');
+    setActiveStep('dish_detail');
+    window.scrollTo({ top: 0 });
+    document.getElementById('phone-scroll')?.scrollTo({ top: 0 });
+  };
+  const quickAdd = (dishId: string) => {
+    setCart(prev => {
+      const ex = prev.find(i => i.dishId === dishId);
+      return ex ? prev.map(i => (i.dishId === dishId ? { ...i, quantity: i.quantity + 1 } : i)) : [...prev, { dishId, quantity: 1, notes: '' }];
+    });
+  };
+
+  /** Round add button that turns into a − n + stepper once the dish is in the cart */
+  const renderAddControl = (dishId: string, compact = false) => {
+    const q = qtyInCart(dishId);
+    const size = compact ? 'w-7 h-7' : 'w-8 h-8';
+    if (!q) {
+      return (
+        <button
+          onClick={e => { e.stopPropagation(); quickAdd(dishId); }}
+          className={`${size} rounded-full bg-[#EE3124] text-white flex items-center justify-center shadow-[0_4px_10px_-2px_rgb(238_49_36/0.5)] active:scale-90 transition`}
+          aria-label="Thêm món"
+        >
+          <Plus size={16} strokeWidth={2.5} />
+        </button>
+      );
+    }
     return (
-      <header className="bg-white border-b border-gray-100 py-3.5 px-4 sticky top-0 z-40 shadow-xs">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <div className="flex items-center space-x-3 cursor-pointer" onClick={() => setActiveStep('menu')}>
-            <div className="w-12 h-12 shrink-0">
-              <BrandLogo size={48} />
-            </div>
-            <div className="hidden sm:flex flex-col">
-              <span className="text-sm font-black text-[#800F14] leading-tight font-display tracking-wide uppercase">LẨU NẤM GIA KHÁNH</span>
-              <span className="text-[9px] text-gray-400 font-mono tracking-wider">www.launamgiakhanh.vn</span>
-            </div>
-          </div>
-
-          {/* Table ID Display & Leave Button */}
-          <div className="flex items-center space-x-3">
-            <div className="bg-[#800F14] text-white px-3.5 py-1.5 rounded-full text-[11px] font-black tracking-wider shadow-sm flex items-center space-x-1">
-              <span>BÀN:</span>
-              <span className="text-[#FFE600]">{tableId}</span>
-            </div>
-
-            <button 
-              onClick={handleLeaveTable}
-              className="flex items-center space-x-1 bg-red-50 text-[#EE3124] hover:bg-red-100 px-3 py-1.5 rounded-full text-[10px] font-black tracking-wider transition active:scale-95 cursor-pointer border border-red-200"
-            >
-              <LogOut size={12} />
-              <span>RỜI BÀN</span>
-            </button>
-
-            {/* Desktop Quick Nav Menu */}
-            <nav className="hidden md:flex items-center space-x-6 text-xs font-bold text-gray-600 pl-3">
-              <button onClick={() => setActiveStep('menu')} className={`hover:text-[#EE3124] ${activeStep === 'menu' ? 'text-[#EE3124]' : ''}`}>THỰC ĐƠN</button>
-              <button onClick={() => setActiveStep('cart')} className={`hover:text-[#EE3124] ${activeStep === 'cart' ? 'text-[#EE3124]' : ''}`}>GIỎ HÀNG</button>
-              <button onClick={() => setActiveStep('tracking')} className={`hover:text-[#EE3124] ${activeStep === 'tracking' ? 'text-[#EE3124]' : ''}`}>ĐƠN ĐÃ ĐẶT</button>
-            </nav>
-          </div>
-        </div>
-      </header>
+      <div className="flex items-center gap-1 rounded-full bg-[#FFF1EF] p-0.5" onClick={e => e.stopPropagation()}>
+        <button onClick={() => updateCartQty(dishId, -1)} className={`${size} rounded-full bg-white text-[#EE3124] flex items-center justify-center active:scale-90 transition shadow-sm`} aria-label="Bớt">
+          <Minus size={14} strokeWidth={2.5} />
+        </button>
+        <span className="min-w-[18px] text-center text-[13px] font-semibold text-gray-900 tabular-nums">{q}</span>
+        <button onClick={() => updateCartQty(dishId, 1)} className={`${size} rounded-full bg-[#EE3124] text-white flex items-center justify-center active:scale-90 transition`} aria-label="Thêm">
+          <Plus size={14} strokeWidth={2.5} />
+        </button>
+      </div>
     );
   };
 
+  /** One dish row: photo left, name / note / price right */
+  const renderDishRow = (dish: any) => {
+    const out = isOut(dish);
+    const desc = shortDesc(dish);
+    return (
+      <div
+        key={dish.Ma_mon}
+        onClick={() => !out && openDish(dish.Ma_mon)}
+        className={`flex gap-3 p-2.5 rounded-2xl bg-white border border-[#F0E8DC] active:bg-[#FFFAF5] transition ${out ? 'opacity-60' : 'cursor-pointer'}`}
+      >
+        <div className="relative w-[88px] h-[88px] shrink-0 rounded-xl overflow-hidden bg-gray-100">
+          <img src={dish.Anh_mon} alt={dish.Ten_mon} className={`w-full h-full object-cover ${out ? 'grayscale' : ''}`} referrerPolicy="no-referrer" loading="lazy" />
+          {out && <span className="absolute inset-x-0 bottom-0 bg-black/55 text-white text-[10px] font-medium text-center py-0.5">Tạm hết</span>}
+        </div>
+        <div className="flex-1 min-w-0 flex flex-col">
+          <h4 className="text-[14.5px] font-semibold text-gray-900 leading-snug line-clamp-2">{niceName(dish.Ten_mon)}</h4>
+          {desc && <p className="text-[12px] text-gray-500 leading-snug line-clamp-1 mt-0.5">{desc}</p>}
+          <div className="mt-auto flex items-end justify-between gap-2 pt-1">
+            <span className="text-[14.5px] font-semibold text-[#EE3124] tabular-nums">{formatPrice(dish.Don_gia)}</span>
+            {!out && renderAddControl(dish.Ma_mon)}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  /** Sticky top bar for the inner screens (back · title · table) */
+  const renderSubHeader = (title: string, onBack: () => void, right?: React.ReactNode) => (
+    <header className="sticky top-0 z-40 bg-[#FBF8F3]/90 backdrop-blur-md border-b border-[#F0E8DC]">
+      <div className="max-w-2xl mx-auto h-14 px-3 flex items-center gap-2">
+        <button onClick={onBack} className="w-10 h-10 rounded-full flex items-center justify-center text-gray-700 active:bg-gray-100" aria-label="Quay lại">
+          <ArrowLeft size={20} />
+        </button>
+        <h1 className="flex-1 font-display text-[18px] font-semibold text-gray-900 truncate">{title}</h1>
+        {right ?? <span className="text-[12px] text-gray-600 bg-white border border-[#F0E8DC] rounded-full px-2.5 py-1">Bàn {tableId}</span>}
+      </div>
+    </header>
+  );
+
+  const allDishes = activeCategoryDishes(selectedCatId);
+  const featured = dishes.filter(d => /combo/i.test(d.Ten_mon) && !isOut(d)).slice(0, 6);
+  const browsingAll = selectedCatId === 'all' && !searchQuery.trim();
+  const showTabBar = activeStep === 'menu' || activeStep === 'tracking' || activeStep === 'success';
+
   return (
-    <div className="min-h-screen bg-[#F9F9F9] w-full flex flex-col justify-between font-sans overflow-x-hidden relative" id="customer-root-wrapper">
-      
-      {/* HEADER: Only render when activeStep is not welcome step */}
-      {activeStep !== 'phone' && renderHeader()}
+    <div className={`min-h-screen w-full font-sans overflow-x-hidden relative ${activeStep === 'phone' ? 'bg-[#8E0F15]' : 'bg-[#FBF8F3]'}`} id="customer-root-wrapper">
 
-      {/* VIEWPORT BODY CONTAINER */}
-      <main className="flex-1 flex flex-col justify-start relative w-full pb-20">
-        
-        {/* ================= SCREEN 1: PHONE LOGIN (Giao diện sáng sạch đẹp) ================= */}
-        {activeStep === 'phone' && (
-          <div className="w-full max-w-4xl mx-auto px-4 py-10 md:py-16 flex flex-col md:flex-row items-center justify-center gap-8 md:gap-16 z-10 flex-1 animate-slide-up" id="customer-phone-view">
-            
-            {/* Left Column: Brand Promotion */}
-            <div className="flex-1 text-center md:text-left space-y-6">
-              <div className="flex justify-center md:justify-start">
-                <BrandLogo size={140} />
-              </div>
-              <div className="space-y-3">
-                <h1 className="text-3xl md:text-4xl font-display font-black text-[#800F14] tracking-wide leading-tight uppercase">
-                  Lẩu Nấm Gia Khánh
-                </h1>
-                <p className="text-xs md:text-sm text-gray-500 leading-relaxed max-w-md mx-auto md:mx-0">
-                  Hương vị tinh khiết từ nấm thiên nhiên mang lại sức khỏe và niềm vui trọn vẹn cho gia đình bạn. Quét QR gọi món nhanh chóng và tiện lợi tại bàn.
-                </p>
-              </div>
+      {/* ================= SCREEN 1: WELCOME / PHONE ================= */}
+      {activeStep === 'phone' && (
+        <div
+          className="screen-fit flex flex-col relative overflow-hidden"
+          id="customer-phone-view"
+          style={{ background: 'radial-gradient(120% 70% at 50% 18%, #C8231B 0%, #A8141A 55%, #8E0F15 100%)' }}
+        >
 
-              {/* Table Info Badge */}
-              <div className="inline-flex items-center space-x-3 bg-white border border-gray-200 rounded-2xl p-4 shadow-sm text-left">
-                <div className="w-10 h-10 bg-[#EE3124] text-white rounded-xl flex items-center justify-center shrink-0 shadow-sm">
-                  <span className="font-black text-sm">{tableId}</span>
-                </div>
-                <div>
-                  <h4 className="text-xs font-black text-[#800F14] uppercase tracking-wider">Bàn ăn hiện tại</h4>
-                  <p className="text-[10px] text-gray-400 mt-0.5">Nhập số điện thoại (hoặc SĐT trưởng bàn nếu ăn chung)</p>
-                </div>
-              </div>
-            </div>
+          {/* thin gold ribbons + clouds (tone-sur-tone) */}
+          <svg className="pointer-events-none absolute inset-x-0 top-[170px] w-full h-[330px]" viewBox="0 0 390 330" preserveAspectRatio="none" aria-hidden>
+            <path d="M-20 70 C 80 20, 150 140, 250 96 S 370 40, 420 92" fill="none" stroke="#E9C38A" strokeOpacity=".4" strokeWidth="1.4" />
+            <path d="M-20 286 C 90 320, 190 230, 290 270 S 380 300, 420 280" fill="none" stroke="#E9C38A" strokeOpacity=".3" strokeWidth="1.4" />
+          </svg>
+          <AuspiciousCloud className="pointer-events-none absolute -left-8 top-[58px] w-[110px] opacity-60" />
+          <AuspiciousCloud flip className="pointer-events-none absolute -right-8 top-[92px] w-[96px] opacity-45" />
 
-                {/* Right Form Entry Card */}
-                <div className="w-full lg:max-w-md space-y-4">
-                  {errorMessage && (
-                    <p className="p-3 bg-red-50 text-[#EE3124] text-xs rounded-xl border border-red-200 font-bold text-center">{errorMessage}</p>
-                  )}
-
-                  <form onSubmit={handlePhoneSubmit} className="space-y-4">
-                    {/* Số điện thoại input */}
-                    <div className="space-y-2.5 bg-white rounded-3xl border border-gray-150 p-6 shadow-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-gray-800 uppercase tracking-wider">Số điện thoại</span>
-                        <span className="bg-red-50 text-[#EE3124] px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider">Bắt buộc</span>
-                      </div>
-                      <p className="text-xs text-gray-400 -mt-1 leading-normal">Nhập số điện thoại để nhận thông báo về đơn hàng</p>
-                      
-                      <div className="flex items-center border border-gray-200 rounded-xl px-3.5 py-3 bg-gray-50 focus-within:border-[#EE3124] focus-within:bg-white transition mt-2">
-                        <Phone size={16} className="text-gray-400 shrink-0" />
-                        <input
-                          id="cust-phone-inp"
-                          type="tel"
-                          required
-                          className="w-full bg-transparent border-none outline-none pl-3 font-mono font-bold text-gray-808 text-sm focus:ring-0"
-                          placeholder="09XX XXX XXX"
-                          value={phoneNumber}
-                          onChange={e => setPhoneNumber(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="text-[9px] text-gray-450 flex items-center justify-center space-x-1 pt-2">
-                        <span className="text-green-600 font-bold">✓</span>
-                        <span>Thông tin của bạn được bảo mật tuyệt đối</span>
-                      </div>
-                    </div>
-
-                    <button
-                      id="btn-guest-submit"
-                      type="submit"
-                      className="w-full py-4 bg-[#EE3124] hover:bg-[#800F14] text-white rounded-xl text-xs font-black tracking-widest shadow-md hover:shadow-lg active:scale-95 transition-all duration-150 cursor-pointer uppercase flex items-center justify-center space-x-2"
-                    >
-                      <span>BẮT ĐẦU GỌI MÓN</span>
-                      <span className="text-xs">→</span>
-                    </button>
-                  </form>
-
-                  {/* Share code invitation link */}
-                  {/* Feature Badges */}
-                  <div className="rounded-2xl p-4 flex justify-between items-center bg-gray-50 border border-gray-100 shadow-3xs shrink-0 mt-6">
-                    <div className="flex-1 flex items-center space-x-1.5 justify-center">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#EE3124" strokeWidth="2.5" className="shrink-0">
-                        <path d="M2 20h20" />
-                        <path d="M20 16v-2a8 8 0 0 0-16 0v2" />
-                        <path d="M12 4V2" />
-                      </svg>
-                      <span className="text-[9px] font-black text-gray-700 leading-tight">Món ngon chuẩn vị</span>
-                    </div>
-                    <div className="w-px h-6 bg-gray-250"></div>
-                    <div className="flex-1 flex items-center space-x-1.5 justify-center">
-                      <Clock size={14} className="text-[#EE3124] stroke-[2.5] shrink-0" />
-                      <span className="text-[9px] font-black text-gray-700 leading-tight">Chế biến nhanh tại bàn</span>
-                    </div>
-                    <div className="w-px h-6 bg-gray-250"></div>
-                    <div className="flex-1 flex items-center space-x-1.5 justify-center">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#EE3124" strokeWidth="2.5" className="shrink-0">
-                        <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z" />
-                        <path d="M8 14s1.5 2 4 2 4-2 4-2" />
-                        <line x1="9" y1="9" x2="9.01" y2="9" />
-                        <line x1="15" y1="9" x2="15.01" y2="9" />
-                      </svg>
-                      <span className="text-[9px] font-black text-gray-700 leading-tight">Phục vụ tận tâm chu đáo</span>
-                    </div>
-                  </div>
-                </div>
-
+          {/* brand: serif caps + Ballet script, like a lacquer-box title */}
+          <div className="relative max-w-md w-full mx-auto px-6 pt-5 text-center shrink-0 [@media(max-height:640px)]:pt-3">
+            <div className="flex justify-center [@media(max-height:640px)]:hidden"><BrandLogo size={34} /></div>
+            <h1 className="mt-2">
+              <span className="block font-display text-[32px] leading-[1.35] pt-1 font-semibold tracking-[0.14em] bg-gradient-to-b from-[#FFE6B8] to-[#D9A45A] bg-clip-text text-transparent">LẨU NẤM</span>
+              <span className="block font-script text-[38px] leading-[1.2] text-[#FFF3E2] mt-0.5 translate-x-10">Gia Khánh</span>
+            </h1>
+            <p className="mt-2 text-[12.5px] text-[#FFE3CF]/85 [@media(max-height:640px)]:hidden">Gọi món tại bàn — nóng hổi, nhanh & tiện.</p>
           </div>
-        )}
 
-        {/* ================= SCREEN 3: MENU BROWSE (Responsive layout) ================= */}
-        {activeStep === 'menu' && (
-          <div className="w-full max-w-6xl mx-auto px-4 py-6 animate-slide-up flex flex-col space-y-6" id="customer-browsing-menu">
-            
-            {/* Elegant Search Input */}
-            <div className="w-full max-w-md mx-auto space-y-3">
-              <div className="relative flex items-center bg-white border border-gray-200 focus-within:border-[#EE3124] rounded-2xl shadow-2xs px-4 py-3.5 transition duration-150">
-                <Search size={18} className="text-gray-400 mr-3 shrink-0" />
-                <input
-                  type="text"
-                  className="w-full bg-transparent border-none outline-none font-sans font-medium text-sm text-gray-800 focus:ring-0 placeholder-gray-400"
-                  placeholder="Tìm kiếm món ngon..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-                {searchQuery && (
-                  <button
-                    onClick={() => setSearchQuery('')}
-                    className="text-gray-400 hover:text-[#EE3124] transition ml-2 cursor-pointer shrink-0"
-                    title="Xóa tìm kiếm"
-                  >
-                    <X size={16} />
-                  </button>
-                )}
-              </div>
+          {/* hero: the hotpot photo, zoomed out so the whole pot, stove and bowls show; only the very edges melt into the red */}
+          <div className="relative flex-1 min-h-[90px] w-full max-w-md mx-auto flex items-center">
+            <div className="relative w-full aspect-[4/3] max-h-full">
+            <img
+              src="/images/hero-hotpot.png"
+              alt="Nồi lẩu nấm"
+              className="absolute inset-0 w-full h-full object-cover"
+              style={{
+                objectPosition: '50% 30%',
+                WebkitMaskImage: 'radial-gradient(ellipse 54% 54% at 50% 50%, #000 66%, transparent 100%)',
+                maskImage: 'radial-gradient(ellipse 54% 54% at 50% 50%, #000 66%, transparent 100%)',
+              }}
+            />
             </div>
-
-            {/* Horizontal Categories Scroll tags */}
-            <div className="sticky top-[78px] z-30 bg-[#F9F9F9] py-3 border-b border-gray-200 overflow-x-auto hide-scrollbar flex space-x-2 whitespace-nowrap">
-              <button
-                onClick={() => {
-                  setSelectedCatId('all');
-                  scrollToTop();
-                }}
-                className={`px-5 py-2.5 rounded-full text-xs font-black tracking-wider transition cursor-pointer select-none active:scale-95 border ${
-                  selectedCatId === 'all'
-                    ? 'bg-[#EE3124] border-[#EE3124] text-white shadow-sm'
-                    : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-                }`}
-              >
-                TẤT CẢ
-              </button>
-              {activeTabsCategories.map(cat => (
-                <button
-                  key={cat.Ma_danh_muc}
-                  onClick={() => {
-                    setSelectedCatId(cat.Ma_danh_muc);
-                    scrollToTop();
-                  }}
-                  className={`px-5 py-2.5 rounded-full text-xs font-black tracking-wider transition cursor-pointer select-none active:scale-95 border ${
-                    selectedCatId === cat.Ma_danh_muc
-                      ? 'bg-[#EE3124] border-[#EE3124] text-white shadow-sm'
-                      : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  {cat.Ten_danh_muc.toUpperCase()}
-                </button>
-              ))}
-            </div>
-
-            {/* Grid layout for Dishes: 2 cols on mobile, 3-4 on desktop */}
-            {activeCategoryDishes(selectedCatId).length === 0 ? (
-              <div className="py-20 text-center text-gray-400 bg-white border border-gray-150 rounded-3xl italic text-xs flex flex-col items-center justify-center space-y-3 shadow-2xs">
-                <Search size={32} className="text-gray-300 animate-pulse" />
-                <span className="font-bold text-gray-800 text-sm">Không tìm thấy món ăn nào phù hợp</span>
-                <span className="text-[10px] text-gray-400">Vui lòng nhập từ khóa khác hoặc xóa tìm kiếm</span>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6" id="guest-dishes-grid">
-                {activeCategoryDishes(selectedCatId).map(dish => {
-                  const isOutOfStock = dish.Trang_thai === DishStatus.HET_MON || dish.Trang_thai === DishStatus.NGUNG_PHUC_VU;
-                  
-                  return (
-                    <div
-                      key={dish.Ma_mon}
-                      onClick={() => {
-                        if (!isOutOfStock) {
-                          setSelectedDishId(dish.Ma_mon);
-                          setDetailQuantity(1);
-                          setDishNotes('');
-                          setActiveStep('dish_detail');
-                        }
-                      }}
-                      className={`bg-white rounded-2xl border border-gray-200/80 overflow-hidden flex flex-col justify-between shadow-2xs transition-all duration-200 ${
-                        isOutOfStock ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:shadow-md hover:scale-[1.02]'
-                      }`}
-                    >
-                      {/* Dish Image */}
-                      <div className="w-full aspect-square md:aspect-video relative bg-gray-100 overflow-hidden">
-                        <img
-                          src={dish.Anh_mon}
-                          alt={dish.Ten_mon}
-                          className="w-full h-full object-cover"
-                          referrerPolicy="no-referrer"
-                        />
-                        {isOutOfStock && (
-                          <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                            <span className="bg-[#FFE600] text-[#850E12] font-black text-[9px] md:text-xs px-2.5 py-1 rounded-full uppercase tracking-widest shadow-md">Tạm Hết</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Dish Details */}
-                      <div className="p-3 md:p-4 flex flex-col justify-between flex-1 space-y-2">
-                        <div className="space-y-1">
-                          <div className="min-h-[2.5rem] flex items-center">
-                            <h4 className="font-black text-gray-950 text-xs sm:text-sm uppercase tracking-wide line-clamp-2 overflow-hidden leading-tight">
-                              {dish.Ten_mon}
-                            </h4>
-                          </div>
-                          <p className="text-[11px] text-gray-600 line-clamp-2 leading-relaxed font-medium">
-                            {dish.Mo_ta || 'Lẩu nấm tinh túy, tốt sức khỏe.'}
-                          </p>
-                        </div>
-
-                        <div className="flex justify-between items-center pt-2">
-                          <span className="font-sans font-black text-xs sm:text-sm text-[#EE3124]">
-                            {formatPrice(dish.Don_gia)}
-                          </span>
-
-                          {!isOutOfStock && (
-                            <div className="w-7 h-7 bg-[#EE3124] text-white rounded-full flex items-center justify-center shadow-md">
-                              <Plus size={14} className="stroke-[3]" />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <AuspiciousCloud className="pointer-events-none absolute -left-10 bottom-[-6px] w-[170px] drop-shadow-[0_10px_14px_rgb(40_0_0/0.45)]" />
+            <AuspiciousCloud flip className="pointer-events-none absolute -right-12 top-[8%] w-[140px] drop-shadow-[0_10px_14px_rgb(40_0_0/0.45)]" />
           </div>
-        )}
 
-        {/* ================= SCREEN 4: DISH DETAIL & INGREDIENTS ================= */}
-        {activeStep === 'dish_detail' && selectedDish && (
-          <div className="w-full max-w-3xl mx-auto px-4 py-6 animate-slide-up flex flex-col space-y-6" id="customer-dish-detail">
-            
-            {/* Back to menu button */}
-            <button
-              onClick={() => setActiveStep('menu')}
-              className="inline-flex items-center space-x-1 text-gray-600 hover:text-gray-900 text-xs font-black uppercase tracking-wider cursor-pointer"
-            >
-              <ArrowLeft size={16} />
-              <span>Quay lại thực đơn</span>
-            </button>
-
-            {/* Main Dish Info and image (Split layout) */}
-            <div className="bg-white border border-gray-200 rounded-3xl p-5 md:p-8 shadow-sm flex flex-col md:flex-row gap-6 md:gap-10">
-              {/* Left Column: Image */}
-              <div className="w-full md:w-1/2 aspect-video md:aspect-square bg-gray-150 rounded-2xl overflow-hidden shadow-inner shrink-0">
-                <img
-                  src={selectedDish.Anh_mon}
-                  alt={selectedDish.Ten_mon}
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
+          {/* form card */}
+          <div className="relative z-10 px-4 pt-1 shrink-0" style={{ paddingBottom: 'calc(16px + env(safe-area-inset-bottom))' }}>
+            <div className="max-w-md w-full mx-auto bg-[#FFF8EF] rounded-[28px] shadow-[0_24px_50px_-20px_rgb(40_0_0/0.65)] p-5">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-[#A8141A] text-[#FFF6EA] flex flex-col items-center justify-center shrink-0">
+                  <span className="text-[9px] opacity-75 leading-none">Bàn</span>
+                  <span className="font-display text-[16px] font-semibold leading-tight">{tableId}</span>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold text-gray-900">Chào mừng quý khách!</p>
+                  <p className="text-[12.5px] text-gray-500">{currentTable ? `Tầng ${currentTable.Tang} · ${currentTable.Suc_chua} chỗ ngồi` : 'Nhập SĐT để bắt đầu gọi món'}</p>
+                </div>
               </div>
 
-              {/* Right Column: Information & Actions */}
-              <div className="flex-1 flex flex-col justify-between space-y-5">
-                <div className="space-y-3">
-                  <h2 className="text-2xl font-black text-gray-950 uppercase tracking-wide leading-tight">
-                    {selectedDish.Ten_mon}
-                  </h2>
-                  <div className="text-xl font-sans font-black text-[#EE3124]">
-                    {formatPrice(selectedDish.Don_gia)}
-                  </div>
-                  <hr className="border-gray-200" />
-                  <p className="text-xs sm:text-sm text-gray-700 font-normal leading-relaxed">
-                    {selectedDish.Mo_ta || 'Hương vị thơm ngọt thanh lành từ nấm tự nhiên, giàu dinh dưỡng và tốt cho sức khỏe.'}
-                  </p>
-                </div>
-
-                {/* Display ingredient list from recipes & materials */}
-                {getDishIngredients(selectedDish.Ma_mon).length > 0 && (
-                  <div className="space-y-2 bg-[#F9F9F9] p-4 rounded-xl border border-gray-150">
-                    <h4 className="text-[10px] font-black text-gray-805 uppercase tracking-widest">Thành phần nguyên liệu:</h4>
-                    <ul className="text-xs text-gray-600 space-y-1 list-disc list-inside font-medium">
-                      {getDishIngredients(selectedDish.Ma_mon).map((name, idx) => (
-                        <li key={idx} className="capitalize">{name}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Dietary requirements note */}
-                <div className="space-y-1.5">
-                  <label className="block text-[10px] font-black text-gray-700 uppercase tracking-widest">Yêu cầu đặc biệt cho món này</label>
+              <form onSubmit={handlePhoneSubmit} className="pt-4 space-y-2.5">
+                <div className="flex items-center gap-2.5 h-14 px-4 rounded-2xl bg-white border border-[#EADCC8] focus-within:border-[#A8141A] focus-within:ring-2 focus-within:ring-[#A8141A]/10 transition">
+                  <Phone size={18} className="text-[#A8141A]/70 shrink-0" />
                   <input
-                    id="guest-dish-memo-inp"
-                    type="text"
-                    className="w-full px-3.5 py-3 border border-gray-200 focus:border-[#EE3124] rounded-xl text-xs bg-gray-50 focus:bg-white transition"
-                    placeholder="Ví dụ: Ít cay, không lấy hành, thêm chanh..."
-                    value={dishNotes}
-                    onChange={e => setDishNotes(e.target.value)}
+                    id="cust-phone-inp"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel"
+                    required
+                    maxLength={10}
+                    aria-label="Số điện thoại của bàn"
+                    className="w-full bg-transparent border-none outline-none text-[17px] font-medium tracking-wider text-gray-900 placeholder-gray-400 focus:ring-0 focus:shadow-none"
+                    placeholder="Số điện thoại của bàn"
+                    value={phoneNumber}
+                    onChange={e => setPhoneNumber(e.target.value.replace(/\D/g, ''))}
                   />
                 </div>
-
-                {/* Quantity selector and Cart button */}
-                <div className="flex items-center gap-4 pt-3">
-                  {/* Quantity selector box */}
-                  <div className="flex items-center space-x-3 bg-white border border-gray-300 rounded-xl p-1 shrink-0">
-                    <button
-                      onClick={() => setDetailQuantity(q => Math.max(1, q - 1))}
-                      className="w-8 h-8 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-lg flex items-center justify-center font-black text-sm cursor-pointer"
-                    >
-                      -
-                    </button>
-                    <span className="font-mono font-black text-gray-800 text-sm w-6 text-center">{detailQuantity}</span>
-                    <button
-                      onClick={() => setDetailQuantity(q => q + 1)}
-                      className="w-8 h-8 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-lg flex items-center justify-center font-black text-sm cursor-pointer"
-                    >
-                      +
-                    </button>
-                  </div>
-
-                  <button
-                    id="btn-add-to-cart-confirm"
-                    onClick={() => addToCart(selectedDish.Ma_mon, detailQuantity, dishNotes)}
-                    className="flex-1 py-3.5 bg-[#EE3124] hover:bg-[#800F14] text-white rounded-xl font-black text-xs tracking-wider shadow hover:shadow-lg active:scale-95 transition cursor-pointer text-center uppercase flex items-center justify-center space-x-2"
-                  >
-                    <ShoppingCart size={14} />
-                    <span>THÊM VÀO GIỎ HÀNG &gt;</span>
-                  </button>
-                </div>
-              </div>
+                <p className="text-[12px] text-gray-500 leading-snug px-1 [@media(max-height:640px)]:hidden">Ăn chung bàn? Nhập SĐT người đã mở bàn để cùng gọi món.</p>
+                {errorMessage && (
+                  <p className="px-3 py-2.5 rounded-xl bg-red-50 text-[#C0271E] text-[13px] border border-red-100">{errorMessage}</p>
+                )}
+                <button
+                  id="btn-guest-submit"
+                  type="submit"
+                  className="w-full h-14 rounded-2xl bg-[#A8141A] hover:bg-[#8E0F15] text-[#FFF6EA] text-[15px] font-semibold shadow-[0_12px_24px_-10px_rgb(168_20_26/0.8)] active:scale-[0.98] transition flex items-center justify-center gap-2"
+                >
+                  Xem thực đơn <ChevronRight size={18} />
+                </button>
+              </form>
             </div>
 
-            {/* recommended section: CÁC MÓN KHÁC */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-black text-[#800F14] uppercase tracking-widest border-l-4 border-[#EE3124] pl-2">
-                Các Món Khác
-              </h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          </div>
+        </div>
+      )}
+
+      {/* ================= SCREEN 2: MENU ================= */}
+      {activeStep === 'menu' && (
+        <div id="customer-browsing-menu">
+          {/* sticky header: brand · table · search · categories */}
+          <header className="sticky top-0 z-40 bg-[#FBF8F3]/92 backdrop-blur-md border-b border-[#F0E8DC]">
+            <div className="max-w-2xl mx-auto px-4 pt-3 pb-2 space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 shrink-0"><BrandLogo size={36} /></div>
+                <div className="flex-1 min-w-0 leading-tight">
+                  <p className="font-display text-[17px] font-semibold text-gray-900 truncate">Lẩu Nấm Gia Khánh</p>
+                  <p className="text-[12px] text-gray-500">Bàn <b className="text-[#EE3124] font-semibold">{tableId}</b>{currentTable ? ` · Tầng ${currentTable.Tang}` : ''}</p>
+                </div>
+                <button onClick={openAssistant} className="h-10 px-3 rounded-full bg-[#FFF1EF] text-[#EE3124] text-[13px] font-medium flex items-center gap-1.5 active:scale-95" aria-label="Mở trợ lý gợi ý món">
+                  <Sparkles size={15} /> Gợi ý
+                </button>
+                <button onClick={handleLeaveTable} className="w-10 h-10 rounded-full bg-white border border-[#F0E8DC] text-gray-500 flex items-center justify-center active:scale-95" title="Rời bàn" aria-label="Rời bàn">
+                  <LogOut size={16} />
+                </button>
+              </div>
+              <div className="flex items-center gap-2 h-11 px-3.5 rounded-full bg-white border border-[#E9DFCF] focus-within:border-[#EE3124] transition">
+                <Search size={17} className="text-gray-400 shrink-0" />
+                <input
+                  type="text"
+                  className="w-full bg-transparent border-none outline-none text-[14px] text-gray-800 placeholder-gray-400 focus:ring-0 focus:shadow-none"
+                  placeholder="Tìm món: lẩu, nấm, bò…"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                />
+                {searchQuery && (
+                  <button onClick={() => setSearchQuery('')} className="w-7 h-7 rounded-full text-gray-400 flex items-center justify-center" aria-label="Xoá tìm kiếm"><X size={15} /></button>
+                )}
+              </div>
+              <div className="-mx-4 px-4 flex gap-2 overflow-x-auto hide-scrollbar pb-0.5">
+                {[{ Ma_danh_muc: 'all', Ten_danh_muc: 'Tất cả' }, ...activeTabsCategories].map(cat => (
+                  <button
+                    key={cat.Ma_danh_muc}
+                    onClick={() => { setSelectedCatId(cat.Ma_danh_muc); scrollToTop(); }}
+                    className={`shrink-0 h-9 px-4 rounded-full text-[13px] whitespace-nowrap transition active:scale-95 ${
+                      selectedCatId === cat.Ma_danh_muc ? 'bg-gray-900 text-white font-medium' : 'bg-white text-gray-700 border border-[#E9DFCF]'
+                    }`}
+                  >
+                    {niceName(cat.Ten_danh_muc)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </header>
+
+          <main className="max-w-2xl mx-auto px-4 pt-4" style={{ paddingBottom: `calc(${cart.length ? 150 : 96}px + env(safe-area-inset-bottom))` }}>
+            {/* featured combos */}
+            {browsingAll && featured.length > 0 && (
+              <section className="mb-6">
+                <div className="flex items-baseline justify-between mb-2.5">
+                  <h2 className="font-display text-[20px] font-semibold text-gray-900">Combo nổi bật</h2>
+                  <span className="text-[12px] text-gray-500">Vuốt để xem thêm</span>
+                </div>
+                <div className="-mx-4 px-4 flex gap-3 overflow-x-auto hide-scrollbar snap-x snap-mandatory pb-1">
+                  {featured.map(d => (
+                    <div key={d.Ma_mon} onClick={() => openDish(d.Ma_mon)} className="snap-start shrink-0 w-[240px] rounded-2xl bg-white border border-[#F0E8DC] overflow-hidden shadow-[0_8px_20px_-12px_rgb(60_42_12/0.35)] cursor-pointer active:scale-[0.99] transition">
+                      <div className="relative h-[140px]">
+                        <img src={d.Anh_mon} alt={d.Ten_mon} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                        <span className="absolute top-2 left-2 text-[11px] font-medium bg-white/90 text-[#B8862F] rounded-full px-2 py-0.5">★ Gợi ý</span>
+                      </div>
+                      <div className="p-3">
+                        <h3 className="text-[14.5px] font-semibold text-gray-900 leading-snug line-clamp-1">{niceName(d.Ten_mon)}</h3>
+                        <div className="mt-2 flex items-center justify-between">
+                          <span className="text-[15px] font-semibold text-[#EE3124] tabular-nums">{formatPrice(d.Don_gia)}</span>
+                          {renderAddControl(d.Ma_mon)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {allDishes.length === 0 ? (
+              <div className="py-16 text-center">
+                <Search size={28} className="mx-auto text-gray-300" />
+                <p className="mt-3 text-[15px] font-medium text-gray-800">Không tìm thấy món phù hợp</p>
+                <p className="text-[13px] text-gray-500">Thử từ khoá khác hoặc chọn danh mục “Tất cả”.</p>
+              </div>
+            ) : browsingAll ? (
+              activeTabsCategories.map(cat => {
+                const list = activeCategoryDishes(cat.Ma_danh_muc);
+                if (!list.length) return null;
+                return (
+                  <section key={cat.Ma_danh_muc} className="mb-6">
+                    <h2 className="font-display text-[20px] font-semibold text-gray-900 mb-2.5">{niceName(cat.Ten_danh_muc)}</h2>
+                    <div className="space-y-2.5">{list.map(d => renderDishRow(d))}</div>
+                  </section>
+                );
+              })
+            ) : (
+              <div className="space-y-2.5" id="guest-dishes-grid">
+                {allDishes.map(d => renderDishRow(d))}
+              </div>
+            )}
+          </main>
+
+          {/* sticky cart bar */}
+          {cart.length > 0 && (
+            <div className="fixed inset-x-0 z-40 px-4" style={{ bottom: `calc(68px + env(safe-area-inset-bottom))` }}>
+              <button
+                onClick={() => setActiveStep('cart')}
+                className="max-w-2xl mx-auto w-full h-14 rounded-2xl bg-[#EE3124] text-white px-4 flex items-center gap-3 shadow-[0_12px_28px_-10px_rgb(238_49_36/0.7)] active:scale-[0.99] transition"
+              >
+                <span className="relative">
+                  <ShoppingCart size={20} />
+                  <span className="absolute -top-2 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-[#EE3124] text-[11px] font-semibold flex items-center justify-center">{cartCount}</span>
+                </span>
+                <span className="text-[14px] font-medium ml-1">Xem giỏ hàng</span>
+                <span className="ml-auto text-[15px] font-semibold tabular-nums">{formatPrice(getCartTotal())}</span>
+                <ChevronRight size={18} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================= SCREEN 3: DISH DETAIL ================= */}
+      {activeStep === 'dish_detail' && selectedDish && (
+        <div id="customer-dish-detail">
+          <div className="relative h-[300px] max-w-2xl mx-auto">
+            <img src={selectedDish.Anh_mon} alt={selectedDish.Ten_mon} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+            <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/35 to-transparent" />
+            <button onClick={() => setActiveStep('menu')} className="absolute top-3 left-3 w-10 h-10 rounded-full bg-white/95 text-gray-800 flex items-center justify-center shadow-md active:scale-95" aria-label="Quay lại thực đơn">
+              <ArrowLeft size={20} />
+            </button>
+            <span className="absolute top-3 right-3 text-[12px] text-gray-800 bg-white/95 rounded-full px-3 py-1.5 shadow-md">Bàn {tableId}</span>
+          </div>
+
+          <div className="relative -mt-6 max-w-2xl mx-auto bg-[#FBF8F3] rounded-t-3xl px-5 pt-5" style={{ paddingBottom: `calc(110px + env(safe-area-inset-bottom))` }}>
+            <h1 className="font-display text-[26px] font-semibold text-gray-900 leading-tight">{niceName(selectedDish.Ten_mon)}</h1>
+            <p className="mt-1 text-[20px] font-semibold text-[#EE3124] tabular-nums">{formatPrice(selectedDish.Don_gia)}</p>
+            <p className="mt-3 text-[14px] text-gray-600 leading-relaxed">
+              {selectedDish.Mo_ta ? selectedDish.Mo_ta.replace(selectedDish.Ten_mon, niceName(selectedDish.Ten_mon)) : 'Hương vị thơm ngọt thanh lành từ nấm tự nhiên, giàu dinh dưỡng và tốt cho sức khỏe.'}
+            </p>
+
+            {getDishIngredients(selectedDish.Ma_mon).length > 0 && (
+              <section className="mt-5">
+                <h2 className="text-[13px] font-semibold text-gray-800 mb-2">Thành phần</h2>
+                <div className="flex flex-wrap gap-1.5">
+                  {getDishIngredients(selectedDish.Ma_mon).map((name, idx) => (
+                    <span key={idx} className="text-[12.5px] text-gray-700 bg-white border border-[#E9DFCF] rounded-full px-3 py-1 capitalize">{name}</span>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section className="mt-5">
+              <label htmlFor="guest-dish-memo-inp" className="text-[13px] font-semibold text-gray-800">Ghi chú cho bếp</label>
+              <input
+                id="guest-dish-memo-inp"
+                type="text"
+                className="mt-2 w-full h-12 px-4 rounded-2xl border border-[#E9DFCF] bg-white text-[14px] placeholder-gray-400"
+                placeholder="VD: ít cay, không hành…"
+                value={dishNotes}
+                onChange={e => setDishNotes(e.target.value)}
+              />
+            </section>
+
+            <section className="mt-7">
+              <h2 className="font-display text-[18px] font-semibold text-gray-900 mb-2.5">Món khác bạn có thể thích</h2>
+              <div className="-mx-5 px-5 flex gap-3 overflow-x-auto hide-scrollbar pb-1">
                 {dishes
                   .filter(d => d.Ma_mon !== selectedDish.Ma_mon && d.Trang_thai === DishStatus.CON_PHUC_VU)
-                  .slice(0, 4)
+                  .slice(0, 8)
                   .map(d => (
-                    <div
-                      key={d.Ma_mon}
-                      onClick={() => {
-                        setSelectedDishId(d.Ma_mon);
-                        setDetailQuantity(1);
-                        setDishNotes('');
-                        scrollToTop();
-                      }}
-                      className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-2xs hover:shadow-sm cursor-pointer flex flex-col justify-between h-full"
-                    >
-                      <div className="w-full aspect-square bg-gray-100 overflow-hidden">
-                        <img src={d.Anh_mon} alt={d.Ten_mon} className="w-full h-full object-cover" />
-                      </div>
-                      <div className="p-2.5 space-y-1">
-                        <h5 className="font-bold text-gray-950 text-[10px] md:text-xs uppercase truncate">{d.Ten_mon}</h5>
-                        <p className="font-sans text-[10px] md:text-xs text-[#EE3124] font-black">{formatPrice(d.Don_gia)}</p>
+                    <div key={d.Ma_mon} onClick={() => openDish(d.Ma_mon)} className="shrink-0 w-[140px] rounded-2xl bg-white border border-[#F0E8DC] overflow-hidden cursor-pointer active:scale-[0.99]">
+                      <img src={d.Anh_mon} alt={d.Ten_mon} className="w-full h-[96px] object-cover" referrerPolicy="no-referrer" loading="lazy" />
+                      <div className="p-2.5">
+                        <p className="text-[12.5px] font-medium text-gray-900 leading-snug line-clamp-2 min-h-[2.4em]">{niceName(d.Ten_mon)}</p>
+                        <p className="mt-1 text-[12.5px] font-semibold text-[#EE3124] tabular-nums">{formatPrice(d.Don_gia)}</p>
                       </div>
                     </div>
                   ))}
               </div>
-            </div>
-
+            </section>
           </div>
-        )}
 
-        {/* ================= SCREEN 5: SHOPPING CART ================= */}
-        {activeStep === 'cart' && (
-          <div className="w-full max-w-4xl mx-auto px-4 py-6 animate-slide-up flex flex-col space-y-6" id="customer-cart-checkout">
-            
-            <button
-              onClick={() => setActiveStep('menu')}
-              className="inline-flex items-center space-x-1 text-gray-600 hover:text-gray-900 text-xs font-black uppercase tracking-wider cursor-pointer"
-            >
-              <ArrowLeft size={16} />
-              <span>Tiếp tục thêm món</span>
+          {/* sticky add bar */}
+          <div className="fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#F0E8DC] px-4 pt-3" style={{ paddingBottom: `calc(12px + env(safe-area-inset-bottom))` }}>
+            <div className="max-w-2xl mx-auto flex items-center gap-3">
+              <div className="flex items-center gap-1 rounded-full bg-[#FBF8F3] border border-[#E9DFCF] p-1">
+                <button onClick={() => setDetailQuantity(q => Math.max(1, q - 1))} className="w-10 h-10 rounded-full bg-white text-gray-700 flex items-center justify-center shadow-sm active:scale-90" aria-label="Bớt"><Minus size={16} /></button>
+                <span className="w-7 text-center text-[16px] font-semibold tabular-nums">{detailQuantity}</span>
+                <button onClick={() => setDetailQuantity(q => q + 1)} className="w-10 h-10 rounded-full bg-white text-gray-700 flex items-center justify-center shadow-sm active:scale-90" aria-label="Thêm"><Plus size={16} /></button>
+              </div>
+              <button
+                id="btn-add-to-cart-confirm"
+                onClick={() => addToCart(selectedDish.Ma_mon, detailQuantity, dishNotes)}
+                className="flex-1 h-12 rounded-2xl bg-[#EE3124] text-white text-[15px] font-semibold flex items-center justify-center gap-2 shadow-[0_10px_24px_-10px_rgb(238_49_36/0.7)] active:scale-[0.98] transition"
+              >
+                Thêm · <span className="tabular-nums">{formatPrice(selectedDish.Don_gia * detailQuantity)}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= SCREEN 4: CART ================= */}
+      {activeStep === 'cart' && (
+        <div id="customer-cart-checkout">
+          {renderSubHeader('Giỏ hàng', () => setActiveStep('menu'), cart.length > 0 ? (
+            <button onClick={() => setCart([])} className="h-9 px-3 rounded-full text-[13px] text-gray-500 flex items-center gap-1 active:bg-gray-100">
+              <Trash2 size={14} /> Xoá hết
             </button>
-
-            <div className="flex flex-col lg:flex-row gap-6 items-start">
-              
-              {/* Left Column: Cart Rows */}
-              <div className="flex-1 w-full space-y-4">
-                <div className="bg-white border border-gray-200 rounded-3xl p-5 md:p-6 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                    <h3 className="font-black text-gray-900 uppercase text-sm tracking-wider">Giỏ hàng tạm tính</h3>
-                    {cart.length > 0 && (
-                      <button
-                        onClick={() => setCart([])}
-                        className="text-[10px] text-gray-400 hover:text-[#EE3124] font-black flex items-center space-x-1 uppercase active:scale-95 transition cursor-pointer"
-                      >
-                        <Trash2 size={12} />
-                        <span>Xóa tất cả</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {cart.length === 0 ? (
-                    <div className="py-16 text-center text-gray-400 italic text-xs">
-                      Giỏ hàng của bạn đang trống. Hãy quay lại menu để thêm món ngon.
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-gray-100" id="cart-rows-wrap">
-                      {cart.map(item => {
-                        const dish = dishes.find(d => d.Ma_mon === item.dishId);
-                        if (!dish) return null;
-                        return (
-                          <div key={item.dishId} className="flex space-x-4 py-4 first:pt-0 last:pb-0 items-center justify-between">
-                            <div className="flex space-x-4 items-center min-w-0 flex-1">
-                              {/* Thumbnail */}
-                              <div className="w-12 h-12 rounded-xl overflow-hidden bg-gray-50 border border-gray-100 shrink-0">
-                                <img src={dish.Anh_mon} alt={dish.Ten_mon} className="w-full h-full object-cover" />
-                              </div>
-
-                              {/* Details */}
-                              <div className="min-w-0 flex-1">
-                                <h4 className="font-black text-gray-950 text-xs sm:text-sm uppercase leading-tight line-clamp-2">{dish.Ten_mon}</h4>
-                                {item.notes && (
-                                  <p className="text-[9px] text-[#EE3124] italic font-semibold truncate mt-0.5">
-                                    Yêu cầu: {item.notes}
-                                  </p>
-                                )}
-                                <span className="font-sans text-xs sm:text-sm text-[#EE3124] font-black block mt-1">
-                                  {formatPrice(dish.Don_gia)}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Qty and Delete */}
-                            <div className="flex items-center space-x-4 shrink-0">
-                              <div className="flex items-center space-x-2 bg-gray-50 border border-gray-200 rounded-lg p-0.5">
-                                <button
-                                  onClick={() => updateCartQty(item.dishId, -1)}
-                                  className="w-5 h-5 bg-white text-gray-600 rounded flex items-center justify-center border border-gray-200 active:scale-90 font-black text-xs cursor-pointer"
-                                >
-                                  -
-                                </button>
-                                <span className="font-mono font-black text-gray-850 text-xs w-4 text-center">{item.quantity}</span>
-                                <button
-                                  onClick={() => updateCartQty(item.dishId, 1)}
-                                  className="w-5 h-5 bg-white text-gray-600 rounded flex items-center justify-center border border-gray-200 active:scale-90 font-black text-xs cursor-pointer"
-                                >
-                                  +
-                                </button>
-                              </div>
-
-                              <button
-                                onClick={() => updateCartQty(item.dishId, -item.quantity)}
-                                className="text-gray-400 hover:text-red-500 font-bold text-lg px-2 cursor-pointer"
-                                title="Xóa món"
-                              >
-                                ×
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+          ) : undefined)}
+          <main className="max-w-2xl mx-auto px-4 pt-4" style={{ paddingBottom: `calc(120px + env(safe-area-inset-bottom))` }}>
+            {cart.length === 0 ? (
+              <div className="py-20 text-center">
+                <ShoppingCart size={30} className="mx-auto text-gray-300" />
+                <p className="mt-3 text-[15px] font-medium text-gray-800">Giỏ hàng đang trống</p>
+                <button onClick={() => setActiveStep('menu')} className="mt-4 h-11 px-5 rounded-full bg-gray-900 text-white text-[14px]">Xem thực đơn</button>
               </div>
-
-              {/* Right Column: Checkout summary */}
-              {cart.length > 0 && (
-                <div className="w-full lg:w-96 bg-white border border-gray-200 rounded-3xl p-6 shadow-sm space-y-5 shrink-0">
-                  <h3 className="font-black text-[#800F14] text-sm uppercase tracking-wider border-b border-gray-100 pb-3">Chi tiết hóa đơn</h3>
-
-                  {/* General kitchen memo */}
-                  <div className="space-y-1.5">
-                    <label className="block text-[9px] font-black text-gray-700 uppercase tracking-widest">Ghi chú chung cho bếp</label>
-                    <input
-                      id="guest-cart-memo-inp"
-                      type="text"
-                      className="w-full px-3.5 py-3 border border-gray-200 focus:border-[#EE3124] rounded-xl text-xs bg-gray-50 focus:bg-white transition"
-                      placeholder="VD: Nhúng lẩu ít cay, nhiều gia vị chấm..."
-                      value={dishNotes}
-                      onChange={e => setDishNotes(e.target.value)}
-                    />
-                  </div>
-
-                  {/* Total calculation */}
-                  <div className="flex justify-between items-center text-xs pt-2" id="billing-summary-block">
-                    <span className="text-gray-500 font-bold uppercase tracking-wider text-[9px]">Tổng thanh toán ({cart.reduce((sum, item) => sum + item.quantity, 0)} món)</span>
-                    <span className="font-sans font-black text-base text-[#EE3124]">{formatPrice(getCartTotal())}</span>
-                  </div>
-
-                  <button
-                    id="btn-place-order-confirm"
-                    onClick={handleConfirmOrder}
-                    className="w-full py-4 bg-[#EE3124] hover:bg-[#800F14] text-white font-black text-xs tracking-widest rounded-xl shadow cursor-pointer text-center flex items-center justify-center space-x-1.5 uppercase active:scale-95 transition"
-                  >
-                    <Send size={14} />
-                    <span>GỬI ĐƠN HÀNG XUỐNG BẾP &gt;</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-          </div>
-        )}
-
-        {/* ================= SCREEN 6: SUCCESS & SESSION SHARING ================= */}
-        {activeStep === 'success' && (
-          <div className="w-full max-w-md mx-auto px-4 py-16 z-10 flex-1 flex flex-col justify-center animate-slide-up text-center" id="customer-success-splash">
-            <div className="bg-white border border-gray-200 rounded-3xl p-6 md:p-8 shadow-md space-y-6">
-              
-              <div className="w-16 h-16 bg-green-50 text-green-600 rounded-full border border-green-200 flex items-center justify-center mx-auto">
-                <Check size={36} className="stroke-[3]" />
-              </div>
-
-              <div className="space-y-2">
-                <h2 className="text-xl font-black text-[#800F14] uppercase tracking-wider">Đặt món thành công!</h2>
-                <p className="text-xs text-gray-500 leading-relaxed max-w-[260px] mx-auto">
-                  Đơn đặt nấm của bạn đã được chuyển xuống bếp chế biến. Chúc quý khách ngon miệng!
-                </p>
-              </div>
-
-              {/* Shared Phone number card */}
-              <div className="bg-[#800F14]/5 border border-[#800F14]/10 p-5 rounded-2xl space-y-2.5 max-w-[280px] mx-auto shadow-2xs">
-                <span className="text-[9px] text-[#800F14] font-black uppercase tracking-wider block">Số điện thoại bàn ăn:</span>
-                <span className="font-mono text-lg font-black text-[#800F14] tracking-wider">{phoneNumber || '---'}</span>
-                <p className="text-[9px] text-gray-400 leading-normal font-medium">
-                  Người đi ăn cùng bàn chỉ cần quét mã QR và nhập đúng số điện thoại này để cùng gọi món chung.
-                </p>
-              </div>
-
-              {/* Action buttons */}
-              <div className="space-y-2.5 pt-4">
-                <button
-                  onClick={() => setActiveStep('menu')}
-                  className="w-full py-3.5 bg-[#EE3124] hover:bg-[#800F14] text-white font-black text-xs tracking-wider rounded-xl shadow cursor-pointer uppercase active:scale-95 transition"
-                >
-                  TIẾP TỤC ĐẶT MÓN
-                </button>
-                <button
-                  id="btn-go-to-tracking"
-                  onClick={() => setActiveStep('tracking')}
-                  className="w-full py-2.5 bg-white border border-gray-200 text-gray-500 hover:bg-gray-50 rounded-xl text-[10px] font-black cursor-pointer uppercase active:scale-95 transition"
-                >
-                  THEO DÕI TRẠNG THÁI BẾP
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ================= SCREEN 7: PROCESS TRACKING TIMELINE ================= */}
-        {activeStep === 'tracking' && (
-          <div className="w-full max-w-4xl mx-auto px-4 py-6 animate-slide-up flex flex-col space-y-6" id="customer-order-tracking">
-            
-            <button
-              onClick={() => setActiveStep('menu')}
-              className="inline-flex items-center space-x-1 text-gray-600 hover:text-gray-900 text-xs font-black uppercase tracking-wider cursor-pointer"
-            >
-              <ArrowLeft size={16} />
-              <span>Quay lại thực đơn gọi thêm</span>
-            </button>
-
-            <div className="bg-white border border-gray-200 rounded-3xl p-5 md:p-6 shadow-sm space-y-6">
-              <div className="border-b border-gray-150 pb-3 flex items-center justify-between">
-                <h3 className="font-black text-gray-900 uppercase text-sm tracking-wider flex items-center space-x-2">
-                  <Clock size={16} className="text-[#EE3124]" />
-                  <span>Trạng thái chế biến món ăn</span>
-                </h3>
-                <span className="text-[10px] text-gray-400 font-bold">BÀN ĂN: {tableId}</span>
-              </div>
-
-              {placedOrdersDetails.length === 0 ? (
-                <div className="py-16 text-center text-gray-400 italic text-xs">
-                  Chưa có món lẩu nấm nào được đặt chế biến trong phiên làm việc này.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {placedOrdersDetails.map((item, index) => {
-                    const dish = dishes.find(d => d.Ma_mon === item.Ma_mon);
+            ) : (
+              <>
+                <div className="rounded-3xl bg-white border border-[#F0E8DC] divide-y divide-[#F3ECE1]" id="cart-rows-wrap">
+                  {cart.map(item => {
+                    const dish = dishes.find(d => d.Ma_mon === item.dishId);
                     if (!dish) return null;
-                    const steps = [OrderItemStatus.DANG_CHO, OrderItemStatus.DANG_CHE_BIEN, OrderItemStatus.DA_HOAN_THANH, OrderItemStatus.DA_PHUC_VU];
-                    const stepIndex = steps.indexOf(item.Trang_thai_mon);
-                    const canCancel = item.Trang_thai_mon === OrderItemStatus.DANG_CHO;
-                    const isCanceled = item.Trang_thai_mon === OrderItemStatus.DA_HUY;
-                    
                     return (
-                      <div key={index} className={`p-4 border rounded-2xl space-y-4 ${isCanceled ? 'bg-gray-50 border-gray-200 opacity-75' : 'bg-[#F9F9F9] border-gray-200'}`}>
-                        {/* Title details */}
-                        <div className="flex justify-between items-start gap-2">
-                          <div className="min-w-0 flex-1">
-                            <h4 className="font-black text-gray-950 text-xs sm:text-sm uppercase leading-tight line-clamp-2">{dish.Ten_mon}</h4>
-                            <p className="text-[10px] text-gray-600 mt-1 font-bold">Số lượng: x{item.So_luong}</p>
-                            {item.Ghi_chu && (
-                              <p className="text-[9px] text-[#EE3124] italic mt-1 font-semibold">
-                                Ghi chú: {item.Ghi_chu}
-                              </p>
-                            )}
+                      <div key={item.dishId} className="flex gap-3 p-3">
+                        <img src={dish.Anh_mon} alt={dish.Ten_mon} className="w-16 h-16 rounded-xl object-cover shrink-0" referrerPolicy="no-referrer" />
+                        <div className="flex-1 min-w-0 flex flex-col">
+                          <p className="text-[14px] font-medium text-gray-900 leading-snug line-clamp-2">{niceName(dish.Ten_mon)}</p>
+                          {item.notes && <p className="text-[12px] text-[#B8862F] truncate">Ghi chú: {item.notes}</p>}
+                          <div className="mt-auto flex items-center justify-between pt-1">
+                            <span className="text-[14px] font-semibold text-gray-900 tabular-nums">{formatPrice(dish.Don_gia * item.quantity)}</span>
+                            {renderAddControl(item.dishId, true)}
                           </div>
-                          <span className={`font-sans text-[8px] font-black uppercase px-2.5 py-1 rounded-full shrink-0 ${
-                            isCanceled
-                              ? 'text-gray-600 bg-gray-100 border border-gray-200'
-                              : 'text-[#EE3124] bg-red-50 border border-red-200'
-                          }`}>
-                            {isCanceled ? 'ĐÃ HỦY' : item.Trang_thai_mon === OrderItemStatus.DA_PHUC_VU ? 'ĐÃ PHỤC VỤ' : item.Trang_thai_mon.toUpperCase()}
-                          </span>
                         </div>
-
-                        {isCanceled ? (
-                          <div className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-[10px] font-semibold text-gray-500">
-                            Món đã được hủy trước khi bếp tiếp nhận.
-                          </div>
-                        ) : (
-                          <>
-                            {/* Visual timeline process */}
-                            <div className="flex items-center justify-between text-[8px] text-gray-400 font-bold pt-1.5 border-t border-gray-200/50">
-                              {steps.map((step, sIdx) => {
-                                const isPassed = sIdx < stepIndex;
-                                const isCurrent = sIdx === stepIndex;
-                                const isFuture = sIdx > stepIndex;
-                                const stepNames = ['Chờ bếp tiếp nhận', 'Đang nấu', 'Hoàn tất', 'Đã bưng'];
-                                
-                                return (
-                                  <div key={step} className="flex-1 flex flex-col items-center relative">
-                                    {/* Connector */}
-                                    {sIdx < steps.length - 1 && (
-                                      <div className={`absolute top-1.5 left-1/2 w-full h-[2px] z-0 ${sIdx < stepIndex ? 'bg-[#EE3124]' : 'bg-gray-200'}`}></div>
-                                    )}
-                                    
-                                    {/* Timeline Circle */}
-                                    <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center border z-10 font-mono text-[8px] font-black ${
-                                      isPassed ? 'bg-[#EE3124] text-white border-[#EE3124]' :
-                                      isCurrent ? 'bg-[#EE3124] text-white border-[#EE3124] animate-pulse scale-110' :
-                                      'bg-white text-gray-300 border-gray-200'
-                                    }`}>
-                                      {isPassed ? '✓' : sIdx + 1}
-                                    </div>
-                                    
-                                    <span className={`mt-1 font-sans text-[8px] text-center leading-tight ${!isFuture ? 'text-[#EE3124] font-black' : 'text-gray-400 font-light'}`}>
-                                      {stepNames[sIdx]}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-
-                            {canCancel ? (
-                              <button
-                                onClick={() => handleCancelOrderItem(item.Ma_detail_id)}
-                                className="w-full py-2 rounded-xl border border-red-200 bg-white text-[#EE3124] hover:bg-red-50 text-[10px] font-black uppercase flex items-center justify-center gap-1.5"
-                              >
-                                <Trash2 size={13} />
-                                <span>Hủy món</span>
-                              </button>
-                            ) : (
-                              <p className="text-[10px] text-gray-500 font-semibold leading-relaxed">
-                                Bếp đã tiếp nhận món. Nếu vẫn muốn hủy, vui lòng liên hệ nhân viên để được hỗ trợ xử lý.
-                              </p>
-                            )}
-                          </>
-                        )}
                       </div>
                     );
                   })}
                 </div>
-              )}
-            </div>
 
-          </div>
-        )}
+                <button onClick={() => setActiveStep('menu')} className="mt-3 w-full h-11 rounded-2xl border border-dashed border-[#E3D3BC] text-[14px] text-gray-600 flex items-center justify-center gap-1.5 active:bg-white">
+                  <Plus size={16} /> Thêm món khác
+                </button>
 
-      </main>
+                <section className="mt-5">
+                  <label htmlFor="guest-cart-memo-inp" className="text-[13px] font-semibold text-gray-800">Ghi chú chung cho bếp</label>
+                  <input
+                    id="guest-cart-memo-inp"
+                    type="text"
+                    className="mt-2 w-full h-12 px-4 rounded-2xl border border-[#E9DFCF] bg-white text-[14px] placeholder-gray-400"
+                    placeholder="VD: nước lẩu ít cay, thêm chén chấm…"
+                    value={dishNotes}
+                    onChange={e => setDishNotes(e.target.value)}
+                  />
+                </section>
 
-      {/* FLOAT WIDGETS & NAVBAR */}
-      {renderFloatingWidgets()}
-
-      {/* GLOBAL BOTTOM TAB NAVIGATION BAR (Mobile layout) */}
-      {activeStep !== 'phone' && activeStep !== 'dish_detail' && (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-150 py-2.5 flex justify-around text-gray-500 z-40" id="cart-bottom-navbar">
-          <button
-            onClick={() => setActiveStep('menu')}
-            className={`flex-1 flex flex-col items-center justify-center cursor-pointer ${
-              activeStep === 'menu' ? 'text-[#EE3124]' : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            <Home size={18} />
-            <span className="text-[8px] font-black uppercase mt-1 leading-none">Thực đơn</span>
-          </button>
-          
-          <button
-            onClick={() => setActiveStep('cart')}
-            className={`flex-1 flex flex-col items-center justify-center relative cursor-pointer ${
-              activeStep === 'cart' ? 'text-[#EE3124]' : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            <ShoppingCart size={18} />
-            <span className="text-[8px] font-black uppercase mt-1 leading-none">Giỏ hàng</span>
-            {cart.length > 0 && (
-              <span className="absolute top-0 right-[42%] bg-[#EE3124] text-white text-[8px] font-bold w-4 h-4 rounded-full flex items-center justify-center border border-white">
-                {cart.reduce((sum, item) => sum + item.quantity, 0)}
-              </span>
+                <section className="mt-5 rounded-3xl bg-white border border-[#F0E8DC] p-4 space-y-2 text-[14px]" id="billing-summary-block">
+                  <div className="flex justify-between text-gray-600"><span>Tạm tính ({cartCount} món)</span><span className="tabular-nums">{formatPrice(getCartTotal())}</span></div>
+                  <div className="flex justify-between text-gray-600"><span>Bàn</span><span>{tableId}</span></div>
+                  <div className="pt-2 border-t border-[#F3ECE1] flex justify-between items-baseline">
+                    <span className="font-medium text-gray-900">Tổng cộng</span>
+                    <span className="text-[20px] font-semibold text-[#EE3124] tabular-nums">{formatPrice(getCartTotal())}</span>
+                  </div>
+                  <p className="text-[12px] text-gray-500">Thanh toán tại quầy khi dùng bữa xong.</p>
+                </section>
+              </>
             )}
-          </button>
-          
-          <button
-            onClick={() => setActiveStep('tracking')}
-            className={`flex-1 flex flex-col items-center justify-center cursor-pointer ${
-              activeStep === 'tracking' ? 'text-[#EE3124]' : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            <Clock size={18} />
-            <span className="text-[8px] font-black uppercase mt-1 leading-none">Đơn đã đặt</span>
-          </button>
+          </main>
+
+          {cart.length > 0 && (
+            <div className="fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#F0E8DC] px-4 pt-3" style={{ paddingBottom: `calc(12px + env(safe-area-inset-bottom))` }}>
+              <button
+                id="btn-place-order-confirm"
+                onClick={handleConfirmOrder}
+                className="max-w-2xl mx-auto w-full h-14 rounded-2xl bg-[#EE3124] text-white text-[15px] font-semibold flex items-center justify-center gap-2 shadow-[0_10px_24px_-10px_rgb(238_49_36/0.7)] active:scale-[0.98] transition"
+              >
+                <Send size={17} /> Gửi đơn xuống bếp · <span className="tabular-nums">{formatPrice(getCartTotal())}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {renderAssistantModal()}
+      {/* ================= SCREEN 5: SUCCESS ================= */}
+      {activeStep === 'success' && (
+        <div className="min-h-screen max-w-md mx-auto px-5 pt-16 text-center animate-slide-up" id="customer-success-splash" style={{ paddingBottom: `calc(96px + env(safe-area-inset-bottom))` }}>
+          <div className="mx-auto w-20 h-20 rounded-full bg-emerald-50 flex items-center justify-center animate-bounce-in">
+            <div className="w-14 h-14 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-[0_10px_24px_-8px_rgb(16_185_129/0.7)]">
+              <Check size={30} strokeWidth={3} />
+            </div>
+          </div>
+          <h1 className="mt-5 font-display text-[26px] font-semibold text-gray-900">Đã gửi đơn!</h1>
+          <p className="mt-1.5 text-[14px] text-gray-600 leading-relaxed">Bếp đang chuẩn bị món cho bàn <b className="text-gray-900">{tableId}</b>. Chúc quý khách ngon miệng!</p>
 
+          <div className="mt-6 rounded-3xl bg-white border border-[#F0E8DC] p-4 text-left flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#FFF1EF] text-[#EE3124] flex items-center justify-center shrink-0"><Users size={20} /></div>
+            <div className="min-w-0">
+              <p className="text-[13px] text-gray-500">Mời bạn cùng bàn gọi món</p>
+              <p className="text-[15px] font-semibold text-gray-900 tracking-wide">{phoneNumber || '---'}</p>
+              <p className="text-[12px] text-gray-500 leading-snug">Quét mã QR trên bàn và nhập số này.</p>
+            </div>
+          </div>
+
+          <div className="mt-6 space-y-2.5">
+            <button onClick={() => setActiveStep('tracking')} id="btn-go-to-tracking" className="w-full h-13 py-3.5 rounded-2xl bg-[#EE3124] text-white text-[15px] font-semibold shadow-[0_10px_24px_-10px_rgb(238_49_36/0.7)] active:scale-[0.98]">
+              Theo dõi món đang nấu
+            </button>
+            <button onClick={() => setActiveStep('menu')} className="w-full py-3.5 rounded-2xl bg-white border border-[#E9DFCF] text-gray-800 text-[15px] font-medium active:bg-gray-50">
+              Gọi thêm món
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ================= SCREEN 6: ORDER TRACKING ================= */}
+      {activeStep === 'tracking' && (
+        <div className="animate-slide-up" id="customer-order-tracking">
+          {renderSubHeader('Món đã gọi', () => setActiveStep('menu'))}
+          <main className="max-w-2xl mx-auto px-4 pt-4" style={{ paddingBottom: `calc(96px + env(safe-area-inset-bottom))` }}>
+            {placedOrdersDetails.length === 0 ? (
+              <div className="py-20 text-center">
+                <Clock size={30} className="mx-auto text-gray-300" />
+                <p className="mt-3 text-[15px] font-medium text-gray-800">Chưa có món nào được gọi</p>
+                <button onClick={() => setActiveStep('menu')} className="mt-4 h-11 px-5 rounded-full bg-gray-900 text-white text-[14px]">Xem thực đơn</button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {placedOrdersDetails.map((item, index) => {
+                  const dish = dishes.find(d => d.Ma_mon === item.Ma_mon);
+                  if (!dish) return null;
+                  const steps = [OrderItemStatus.DANG_CHO, OrderItemStatus.DANG_CHE_BIEN, OrderItemStatus.DA_HOAN_THANH, OrderItemStatus.DA_PHUC_VU];
+                  const stepNames = ['Chờ bếp', 'Đang nấu', 'Xong', 'Đã lên món'];
+                  const stepIndex = steps.indexOf(item.Trang_thai_mon);
+                  const canCancel = item.Trang_thai_mon === OrderItemStatus.DANG_CHO;
+                  const isCanceled = item.Trang_thai_mon === OrderItemStatus.DA_HUY;
+                  const chip = (ITEM_STATUS[item.Trang_thai_mon] || ITEM_STATUS[OrderItemStatus.DANG_CHO]).chip + ' border';
+                  return (
+                    <div key={index} className={`rounded-2xl bg-white border border-[#F0E8DC] p-3 ${isCanceled ? 'opacity-60' : ''}`}>
+                      <div className="flex gap-3">
+                        <img src={dish.Anh_mon} alt={dish.Ten_mon} className="w-14 h-14 rounded-xl object-cover shrink-0" referrerPolicy="no-referrer" />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-[14px] font-medium text-gray-900 leading-snug line-clamp-2">{niceName(dish.Ten_mon)}</p>
+                            <span className={`shrink-0 text-[11.5px] font-medium rounded-full px-2.5 py-1 ${chip}`}>
+                              {isCanceled ? 'Đã huỷ' : stepNames[Math.max(0, stepIndex)]}
+                            </span>
+                          </div>
+                          <p className="text-[12.5px] text-gray-500">×{item.So_luong}{item.Ghi_chu ? ` · ${item.Ghi_chu}` : ''}</p>
+                        </div>
+                      </div>
+                      {!isCanceled && (
+                        <>
+                          <div className="mt-3 grid grid-cols-4 gap-1.5">
+                            {steps.map((st, sIdx) => (
+                              <div key={st}>
+                                <div className={`h-1.5 rounded-full ${sIdx <= stepIndex ? 'bg-[#EE3124]' : 'bg-[#F0E8DC]'} ${sIdx === stepIndex && stepIndex < 3 ? 'animate-pulse' : ''}`} />
+                                <p className={`mt-1 text-[10.5px] text-center ${sIdx <= stepIndex ? 'text-gray-800' : 'text-gray-400'}`}>{stepNames[sIdx]}</p>
+                              </div>
+                            ))}
+                          </div>
+                          {canCancel && (
+                            <button onClick={() => handleCancelOrderItem(item.Ma_detail_id)} className="mt-2.5 w-full h-10 rounded-xl border border-red-100 text-[#C0271E] text-[13px] flex items-center justify-center gap-1.5 active:bg-red-50">
+                              <Trash2 size={14} /> Huỷ món (bếp chưa nhận)
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+                <p className="pt-2 text-center text-[12px] text-gray-500">Muốn huỷ món bếp đã nhận? Vui lòng gọi nhân viên.</p>
+              </div>
+            )}
+          </main>
+        </div>
+      )}
+
+
+      {/* bottom tab bar (menu · cart · orders) */}
+      {showTabBar && (
+        <nav className="fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#F0E8DC]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }} id="cart-bottom-navbar">
+          <div className="max-w-2xl mx-auto h-16 grid grid-cols-3">
+            {([
+              ['menu', 'Thực đơn', <Home size={21} />],
+              ['cart', 'Giỏ hàng', <ShoppingCart size={21} />],
+              ['tracking', 'Món đã gọi', <Clock size={21} />],
+            ] as const).map(([k, l, icon]) => {
+              const active = activeStep === k || (k === 'tracking' && activeStep === 'success');
+              return (
+                <button key={k} onClick={() => setActiveStep(k)} className={`relative flex flex-col items-center justify-center gap-0.5 ${active ? 'text-[#EE3124]' : 'text-gray-500'}`}>
+                  {icon}
+                  <span className={`text-[11.5px] ${active ? 'font-semibold' : ''}`}>{l}</span>
+                  {k === 'cart' && cartCount > 0 && (
+                    <span className="absolute top-2 left-1/2 ml-2 min-w-[18px] h-[18px] px-1 rounded-full bg-[#EE3124] text-white text-[10.5px] font-semibold flex items-center justify-center">{cartCount}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {renderAssistantModal()}
     </div>
   );
 }

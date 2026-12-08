@@ -19,6 +19,7 @@ import WarehouseView from './components/WarehouseView';
 import ReceptionLayout from './components/ReceptionLayout';
 import WaiterDashboard from './components/WaiterDashboard';
 import CustomerOrderView from './components/CustomerOrderView';
+import PhoneFrame from './components/PhoneFrame';
 import KitchenKanban from './components/KitchenKanban';
 import {
   LayoutDashboard,
@@ -35,6 +36,8 @@ import {
   Sparkles,
   Calculator,
   AlertTriangle,
+  ChevronsLeft,
+  ChevronsRight,
   X
 } from 'lucide-react';
 
@@ -50,10 +53,12 @@ export default function App() {
 
   if (isCustomerMode) {
     return (
-      <div className="min-h-screen bg-[#FDFBF7] flex flex-col font-sans" id="app-cabinet">
-        <CustomerOrderView />
-        {toasts && removeToast && <ToastContainer toasts={toasts} onRemove={removeToast} />}
-      </div>
+      <PhoneFrame>
+        <div className="min-h-screen bg-[#FDFBF7] flex flex-col font-sans" id="app-cabinet">
+          <CustomerOrderView />
+          {toasts && removeToast && <ToastContainer toasts={toasts} onRemove={removeToast} />}
+        </div>
+      </PhoneFrame>
     );
   }
 
@@ -66,6 +71,9 @@ export default function App() {
   const [selectedRecipeDishId, setSelectedRecipeDishId] = useState<string | null>(null);
 
   const [isWarningModalOpen, setIsWarningModalOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem('giakhanh_sidebarCollapsed') === '1'; } catch { return false; }
+  });
   const [prevWarningCount, setPrevWarningCount] = useState(0);
 
   const warningMaterials = (materials || []).filter(
@@ -110,14 +118,14 @@ export default function App() {
 
   // Menu Tabs definitions
   const allTabs = [
-    { id: 'dashboard', name: 'Dashboard Tổng Quan', icon: LayoutDashboard, visible: isAllAccess },
-    { id: 'reception', name: isWaiter ? 'Màn hình Phục vụ' : 'Sơ đồ Bàn / Lễ Tân', icon: MapPin, visible: isAllAccess || isReception || isWaiter },
-    { id: 'kitchen', name: 'Bếp / Kanban Queue', icon: Flame, visible: isAllAccess || isKitchen },
-    { id: 'warehouse_mgmt', name: 'Kho & Nguyên Vật Liệu', icon: Boxes, visible: isAllAccess || isWarehouse },
-    { id: 'menu', name: 'Thực Đơn & Món Ăn', icon: Utensils, visible: isAllAccess },
-    { id: 'categories', name: 'Danh Mục Thực Đơn', icon: BookOpen, visible: isAllAccess },
-    { id: 'calc', name: 'Tra Cứu Nhu Cầu NVL', icon: Calculator, visible: isAllAccess },
-    { id: 'accounts', name: 'Chốt Quyền Nhân Viên', icon: Users2, visible: isAllAccess },
+    { id: 'dashboard', name: 'Dashboard Tổng Quan', short: 'Tổng quan', icon: LayoutDashboard, visible: isAllAccess },
+    { id: 'reception', name: isWaiter ? 'Màn hình Phục vụ' : 'Sơ đồ Bàn / Lễ Tân', short: isWaiter ? 'Phục vụ' : 'Sơ đồ bàn', icon: MapPin, visible: isAllAccess || isReception || isWaiter },
+    { id: 'kitchen', name: 'Bếp / Kanban Queue', short: 'Bếp', icon: Flame, visible: isAllAccess || isKitchen },
+    { id: 'warehouse_mgmt', name: 'Kho & Nguyên Vật Liệu', short: 'Kho NVL', icon: Boxes, visible: isAllAccess || isWarehouse },
+    { id: 'menu', name: 'Thực Đơn & Món Ăn', short: 'Thực đơn', icon: Utensils, visible: isAllAccess },
+    { id: 'categories', name: 'Danh Mục Thực Đơn', short: 'Danh mục', icon: BookOpen, visible: isAllAccess },
+    { id: 'calc', name: 'Tra Cứu Nhu Cầu NVL', short: 'Dự báo NVL', icon: Calculator, visible: isAllAccess },
+    { id: 'accounts', name: 'Chốt Quyền Nhân Viên', short: 'Nhân viên', icon: Users2, visible: isAllAccess },
   ];
 
   const handleLogoutClick = () => {
@@ -125,91 +133,175 @@ export default function App() {
     setSelectedRecipeDishId(null);
   };
 
+  const visibleTabs = allTabs.filter(tab => tab.visible);
+  const userInitial = (currentUser.Ten_nhan_vien || '?').trim().split(/\s+/).pop()?.charAt(0).toUpperCase() || '?';
+  const hasSidebar = visibleTabs.length > 1;
+  const canSeeWarnings = (currentUser.Vai_tro === UserRole.QUAN_LY || currentUser.Vai_tro === UserRole.KHO) && hasWarnings;
+
+  const selectTab = (tabId: string) => {
+    setSelectedRecipeDishId(null);
+    setActiveTab(tabId);
+    localStorage.setItem('giakhanh_activeTab', tabId);
+  };
+
+  const toggleSidebar = () => {
+    setIsSidebarCollapsed(prev => {
+      try { localStorage.setItem('giakhanh_sidebarCollapsed', prev ? '0' : '1'); } catch {}
+      return !prev;
+    });
+  };
+
+  // Serif, uppercase, letter-spaced nav label (editorial style)
+  const navLabel = 'font-heading uppercase tracking-[0.14em] text-[12.5px] font-semibold';
+
+  const brand = (compact: boolean) => (
+    <div className={`flex items-center gap-2.5 ${compact ? 'justify-center' : ''}`} id="brand-crest">
+      <GiaKhanhLogo size={compact ? 36 : 40} />
+      {!compact && (
+        <div className="leading-tight min-w-0">
+          <h1 className="font-display text-[19px] font-semibold !text-[#EE3124]">Lẩu Nấm</h1>
+          <p className="font-heading text-[10.5px] uppercase tracking-[0.3em] text-brand-gold font-semibold">Gia Khánh</p>
+        </div>
+      )}
+    </div>
+  );
+
+  const warningButton = canSeeWarnings && (
+    <button
+      onClick={() => {
+        playWarningSound();
+        setIsWarningModalOpen(true);
+      }}
+      className="relative inline-flex items-center justify-center w-9 h-9 rounded-full bg-red-50 text-[#EE3124] border border-red-200 hover:bg-red-100 cursor-pointer shrink-0"
+      title={`Cảnh báo: ${warningMaterials.length} nguyên vật liệu thiếu hụt`}
+    >
+      <AlertTriangle size={16} />
+      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#EE3124] text-white text-[10px] font-semibold flex items-center justify-center ring-2 ring-white">
+        {warningMaterials.length}
+      </span>
+    </button>
+  );
+
+  const userChip = (compact: boolean) => (
+    <div className={`flex items-center gap-2.5 min-w-0 ${compact ? 'justify-center' : ''}`} title={`${currentUser.Ten_nhan_vien} — ${currentUser.Vai_tro}`}>
+      <span className="w-9 h-9 shrink-0 rounded-full bg-[#F6EEDD] border border-brand-gold/50 text-[#8A6420] font-heading text-sm font-semibold flex items-center justify-center">
+        {userInitial}
+      </span>
+      {!compact && (
+        <div className="leading-tight min-w-0">
+          <p className="text-[13px] font-medium text-gray-900 truncate">{currentUser.Ten_nhan_vien}</p>
+          <p className="text-[11px] text-gray-500 truncate">{currentUser.Vai_tro}</p>
+        </div>
+      )}
+    </div>
+  );
+
+  const logoutButton = (
+    <button
+      id="btn-logout"
+      onClick={handleLogoutClick}
+      className="inline-flex items-center justify-center w-9 h-9 rounded-full text-gray-500 hover:text-[#EE3124] hover:bg-red-50 cursor-pointer shrink-0"
+      title="Đăng xuất"
+    >
+      <LogOut size={16} />
+    </button>
+  );
+
   return (
-    <div className="min-h-screen bg-[#FDFBF7] flex flex-col font-sans" id="app-cabinet">
-      {/* GLOBAL HEADER BAR */}
-      <header className="bg-white text-gray-800 border-b-2 border-brand-gold px-6 py-3 flex flex-col md:flex-row justify-between items-center shrink-0 shadow-sm relative" id="main-app-header">
-        {/* Crest logo */}
-        <div className="flex items-center space-x-3.5" id="brand-crest">
-          <GiaKhanhLogo size={52} />
-          <div>
-            <div className="flex items-center space-x-1.5">
-              <h1 className="text-sm font-display font-black tracking-widest text-[#EE3124] uppercase">LẨU NẤM GIA KHÁNH</h1>
-            </div>
-            <p className="text-[10px] text-gray-500 tracking-wide font-light">Giải pháp chốt tồn kho trực tuyến bảo mật nhân viên</p>
-          </div>
-        </div>
-
-        {/* User context action info */}
-        <div className="flex items-center space-x-4 mt-3 md:mt-0" id="user-context-action">
-          {(currentUser.Vai_tro === UserRole.QUAN_LY || currentUser.Vai_tro === UserRole.KHO) && hasWarnings && (
-            <button
-              onClick={() => {
-                playWarningSound();
-                setIsWarningModalOpen(true);
-              }}
-              className="relative p-2 bg-red-50 hover:bg-red-100 text-[#EE3124] border border-red-200 rounded-xl transition cursor-pointer flex items-center space-x-1.5 text-xs font-bold animate-pulse"
-              title="Cảnh báo nguyên vật liệu thiếu hụt"
-            >
-              <AlertTriangle size={14} className="text-[#EE3124]" />
-              <span>CẢNH BÁO ({warningMaterials.length})</span>
-            </button>
-          )}
-
-          <div className="flex items-center space-x-2 text-right bg-gray-50 px-3.5 py-1.5 rounded-xl border border-gray-200 shadow-inner">
-            <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
-            <div>
-              <p className="text-xs font-bold text-gray-800 leading-none">{currentUser.Ten_nhan_vien}</p>
-              <p className="text-[9px] text-brand-red block mt-0.5 font-bold uppercase tracking-wider">Vai trò: {currentUser.Vai_tro}</p>
-            </div>
+    <div className="h-screen bg-brand-cream flex font-sans" id="app-cabinet">
+      {/* SIDEBAR (desktop, roles with several sections) */}
+      {hasSidebar && (
+        <aside
+          className={`hidden lg:flex flex-col shrink-0 bg-white border-r border-gray-200 transition-[width] duration-200 ${isSidebarCollapsed ? 'w-[76px]' : 'w-[248px]'}`}
+          id="main-sidebar"
+        >
+          <div className={`h-[68px] flex items-center border-b border-gray-150 ${isSidebarCollapsed ? 'justify-center px-2' : 'px-5'}`}>
+            {brand(isSidebarCollapsed)}
           </div>
 
-          <button
-            id="btn-logout"
-            onClick={handleLogoutClick}
-            className="p-2 bg-gray-100 hover:bg-gray-250 text-[#EE3124] border border-gray-300 rounded-xl transition cursor-pointer flex items-center space-x-1.5 text-xs font-bold"
-            title="Đăng xuất khỏi tài khoản nhân viên"
-          >
-            <LogOut size={13} />
-            <span>THOÁT</span>
-          </button>
-        </div>
-      </header>
-
-      {/* CORE SPLIT WORKSPACE BODY */}
-      <div className="flex-1 flex flex-col overflow-hidden" id="workspace-layout">
-        {/* TOP REMOVED SIDEBAR REPLACEMENT COMPACT NAVBAR */}
-        <nav className="w-full bg-white border-b border-gray-200 px-6 py-2 flex items-center gap-2 overflow-x-auto shrink-0" id="top-nav">
-          {allTabs
-            .filter(tab => tab.visible)
-            .map(tab => {
+          <nav className="flex-1 overflow-y-auto hide-scrollbar px-3 py-4 flex flex-col gap-1" id="side-nav">
+            {visibleTabs.map(tab => {
               const TabIcon = tab.icon;
               const isSelected = finalDefaultTab === tab.id && !selectedRecipeDishId;
-              
               return (
                 <button
                   key={tab.id}
-                  onClick={() => {
-                    setSelectedRecipeDishId(null);
-                    setActiveTab(tab.id);
-                    localStorage.setItem('giakhanh_activeTab', tab.id);
-                  }}
-                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-left font-black text-[11px] tracking-wider transition cursor-pointer uppercase ${
+                  onClick={() => selectTab(tab.id)}
+                  title={isSidebarCollapsed ? tab.name : undefined}
+                  className={`w-full flex items-center gap-3 h-11 rounded-full cursor-pointer whitespace-nowrap transition-colors ${navLabel} ${
+                    isSidebarCollapsed ? 'justify-center px-0' : 'px-4'
+                  } ${
                     isSelected
-                      ? 'bg-[#EE3124] text-white shadow-xs'
-                      : 'bg-gray-50 text-gray-650 hover:bg-gray-100 border border-gray-200'
+                      ? 'bg-[#EE3124] text-white shadow-md shadow-red-500/25'
+                      : 'text-gray-700 hover:bg-[#FBF3E6] hover:text-[#EE3124]'
                   }`}
                 >
-                  <TabIcon size={13} />
-                  <span>{tab.name}</span>
+                  <TabIcon size={17} className={`shrink-0 ${isSelected ? 'text-white' : 'text-brand-gold'}`} />
+                  {!isSidebarCollapsed && <span className="truncate">{tab.short}</span>}
                 </button>
               );
             })}
-        </nav>
+          </nav>
 
-        {/* INTERACTIVE RENDERING DESK (Taking full workspace area) */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6" id="active-rendition-panel">
-          {/* If a dish is selected for recipe allocation */}
+          <div className={`border-t border-gray-150 p-3 flex ${isSidebarCollapsed ? 'flex-col items-center gap-2' : 'items-center gap-2'}`}>
+            <div className={isSidebarCollapsed ? '' : 'flex-1 min-w-0'}>{userChip(isSidebarCollapsed)}</div>
+            {warningButton}
+            {logoutButton}
+          </div>
+          <button
+            onClick={toggleSidebar}
+            className="h-9 border-t border-gray-150 text-gray-400 hover:text-gray-700 hover:bg-gray-50 flex items-center justify-center cursor-pointer"
+            title={isSidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
+          >
+            {isSidebarCollapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+          </button>
+        </aside>
+      )}
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* TOP BAR: always on small screens; on desktop only for single-section roles */}
+        <header
+          className={`${hasSidebar ? 'lg:hidden' : ''} shrink-0 bg-white border-b border-gray-200 px-3 md:px-5`}
+          id="main-app-header"
+        >
+          <div className="h-[60px] flex items-center gap-3">
+            {brand(false)}
+            {!hasSidebar && visibleTabs[0] && (
+              <span className={`hidden sm:inline-flex items-center gap-2 ml-3 pl-4 border-l border-gray-200 text-gray-700 ${navLabel}`}>
+                {React.createElement(visibleTabs[0].icon, { size: 16, className: 'text-brand-gold' })}
+                {visibleTabs[0].short}
+              </span>
+            )}
+            <div className="ml-auto flex items-center gap-2">
+              {warningButton}
+              <div className="hidden sm:block">{userChip(false)}</div>
+              {logoutButton}
+            </div>
+          </div>
+          {hasSidebar && (
+            <nav className="flex items-center gap-1 overflow-x-auto hide-scrollbar pb-2.5" id="top-nav">
+              {visibleTabs.map(tab => {
+                const TabIcon = tab.icon;
+                const isSelected = finalDefaultTab === tab.id && !selectedRecipeDishId;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => selectTab(tab.id)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full whitespace-nowrap cursor-pointer ${navLabel} !text-[11.5px] ${
+                      isSelected ? 'bg-[#EE3124] text-white shadow-md shadow-red-500/25' : 'text-gray-700 hover:bg-[#FBF3E6]'
+                    }`}
+                  >
+                    <TabIcon size={14} className={isSelected ? 'text-white' : 'text-brand-gold'} />
+                    {tab.short}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+        </header>
+
+        {/* WORKSPACE */}
+        <main className="flex-1 overflow-y-auto px-3 md:px-5 py-3 md:py-4" id="active-rendition-panel">
           {selectedRecipeDishId ? (
             <RecipeView
               dishId={selectedRecipeDishId}
@@ -233,26 +325,13 @@ export default function App() {
           )}
         </main>
       </div>
-
-      {/* FOOTER METRICS SYSTEM */}
-      <footer className="bg-[#FAF9F6] border-t border-gray-200 px-6 py-2.5 text-[10px] text-gray-400 font-mono tracking-wide flex flex-col sm:flex-row justify-between items-center space-y-1 sm:space-y-0 shrink-0" id="dev-credits-footer">
-        <div>
-          <span>Hệ thống cơ sở dữ liệu: <strong>REST API & database.json (Bảo mật)</strong></span>
-          <span className="mx-2 text-gray-300">|</span>
-          <span>Pháp lý: <strong>Nhà hàng Lẩu Nấm Gia Khánh</strong></span>
-        </div>
-        <div className="flex items-center space-x-1">
-          <Sparkles size={11} className="text-[#EE3124]" />
-          <span>Giao diện quản lý thông minh và tinh tế • Lẩu Nấm Gia Khánh</span>
-        </div>
-      </footer>
       {toasts && removeToast && <ToastContainer toasts={toasts} onRemove={removeToast} />}
 
       {isWarningModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs">
           <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-gray-100 space-y-4 animate-in zoom-in-95 duration-200">
             <div className="flex justify-between items-center pb-2 border-b border-gray-105">
-              <h3 className="font-display font-black text-red-650 text-xs uppercase tracking-wide flex items-center space-x-1.5">
+              <h3 className="font-sans font-bold text-red-600 text-xs uppercase tracking-wide flex items-center space-x-1.5">
                 <AlertTriangle className="text-[#EE3124] animate-bounce" size={16} />
                 <span>CẢNH BÁO TỒN KHO THIẾU HỤT</span>
               </h3>

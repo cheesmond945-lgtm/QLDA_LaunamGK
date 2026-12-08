@@ -99,7 +99,6 @@ export default function AccountView() {
       <div className="flex justify-between items-center bg-white p-5 rounded-xl border border-gray-100 shadow-sm" id="account-header">
         <div>
           <h2 className="text-xl font-display font-bold text-gray-800 tracking-wide">Tài Khoản Nhân Viên</h2>
-          <p className="text-xs text-gray-400 mt-1 uppercase tracking-widest font-mono">Employee Accounts & Permissions (UC02)</p>
         </div>
         <button
           id="btn-add-employee"

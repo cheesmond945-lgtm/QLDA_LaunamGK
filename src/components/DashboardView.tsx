@@ -170,8 +170,7 @@ export default function DashboardView({ onNavigate }: { onNavigate?: (tab: strin
       {/* 1. Header Row */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl border border-gray-150 gap-4 shadow-sm" id="dashboard-header">
         <div>
-          <h2 className="text-2xl font-sans font-bold text-gray-900 tracking-tight">Báo Cáo & Tổng Quan</h2>
-          <p className="text-xs text-gray-400 mt-1 uppercase tracking-widest font-mono">Hệ thống Điều hành & Thống kê Gia Khánh</p>
+          <h2 className="text-2xl font-display font-bold text-gray-900 tracking-tight">Báo Cáo & Tổng Quan</h2>
         </div>
         
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">

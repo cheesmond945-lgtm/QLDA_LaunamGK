@@ -152,7 +152,7 @@ interface RestaurantContextType {
   deactivateTable: (tableId: string) => void;
   startTableSession: (tableId: string, phone: string, guestsCount?: number, existingCode?: string, customerName?: string) => Promise<string>;
   placeCustomerOrder: (tableId: string, cartItems: { dishId: string; quantity: number; notes: string }[]) => Promise<string>;
-  updateOrderItemStatus: (detailId: string, newStatus: OrderItemStatus) => Promise<{ success: boolean; error?: string }>;
+  updateOrderItemStatus: (detailId: string, newStatus: OrderItemStatus, opts?: { silent?: boolean }) => Promise<{ success: boolean; error?: string }>;
   cancelOrderItem: (detailId: string) => Promise<{ success: boolean; error?: string }>;
   addEmployee: (emp: Omit<Employee, 'Ma_nhan_vien'>) => void;
   updateEmployee: (emp: Employee) => void;
@@ -203,9 +203,13 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   const [inventoryTransactions, setInventoryTransactions] = useState<InventoryTransaction[]>([]);
 
   // Toast notifications helpers
-  const addToast = (message: string, type: 'success' | 'error' | 'info' = 'info', duration = 4000) => {
+  const addToast = (message: string, type: 'success' | 'error' | 'info' = 'info', duration = 3500) => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
-    setToasts(prev => [...prev, { id, message, type, duration }]);
+    setToasts(prev => {
+      // Drop duplicates of the same message, then keep only the 3 most recent
+      const rest = prev.filter(t => t.message !== message);
+      return [...rest, { id, message, type, duration }].slice(-3);
+    });
   };
 
   const removeToast = (id: string) => {
@@ -440,7 +444,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     throw new Error(data.error || 'Đặt món thất bại.');
   };
 
-  const updateOrderItemStatus = async (detailId: string, newStatus: OrderItemStatus): Promise<{ success: boolean; error?: string }> => {
+  const updateOrderItemStatus = async (detailId: string, newStatus: OrderItemStatus, opts?: { silent?: boolean }): Promise<{ success: boolean; error?: string }> => {
     try {
       const res = await fetch(`/api/order-details/${detailId}/status`, {
         method: 'PUT',
@@ -449,7 +453,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       });
       const data = await res.json();
       if (data.success) {
-        addToast(`Cập nhật trạng thái món ăn thành công: ${newStatus}`, 'success');
+        if (!opts?.silent) addToast(`Cập nhật trạng thái món ăn thành công: ${newStatus}`, 'success');
         refreshData();
         return { success: true };
       }
