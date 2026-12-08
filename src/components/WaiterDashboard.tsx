@@ -10,7 +10,7 @@ import Building3D, { BuildingFloor } from './Building3D';
 import FloorPlanRoom from './FloorPlanRoom';
 import Floor3DView from './Floor3DView';
 import { niceDishName, fmtElapsed, ITEM_STATUS, tableOfOrderLine } from './SharedUI';
-import { Bell, Check, CheckCheck, Flame, Clock, X, UtensilsCrossed } from 'lucide-react';
+import { Bell, Check, CheckCheck, Flame, Clock, UtensilsCrossed } from 'lucide-react';
 
 const niceName = niceDishName;
 const ago = (iso: string) => (fmtElapsed(iso) === "vừa xong" ? "Vừa gọi" : `Gọi ${fmtElapsed(iso)} trước`);
@@ -21,7 +21,6 @@ export default function WaiterDashboard() {
 
   const [activeFloor, setActiveFloor] = useState<number>(1);
   const [activeTab, setActiveTab] = useState<'ready' | 'cooking' | 'served'>('ready');
-  const [tableFilter, setTableFilter] = useState<string | null>(null);
   const [floorView, setFloorView] = useState<'3d' | '2d'>(() => {
     try { return localStorage.getItem('giakhanh_floorView') === '2d' ? '2d' : '3d'; } catch { return '3d'; }
   });
@@ -60,7 +59,6 @@ export default function WaiterDashboard() {
   const readyTables = new Set(readyByTable.map(g => g.table));
   const tabItems = activeTab === 'ready' ? readyItems : activeTab === 'cooking' ? cookingItems : servedItems;
   const shownGroups = groupByTable(tabItems)
-    .filter(g => !tableFilter || g.table === tableFilter)
     .sort((a, b) => (activeTab === 'served' ? b.oldest.localeCompare(a.oldest) : 0)); // served: newest first
 
   const serve = async (lines: typeof orderDetails, table: string) => {
@@ -126,13 +124,8 @@ export default function WaiterDashboard() {
     { busy: 0, free: 0 }
   );
 
-  const pickTable = (tableId: string) => {
-    setTableFilter(prev => (prev === tableId ? null : tableId));
-    if (!readyTables.has(tableId) && activeTab === 'ready') {
-      const cooking = cookingItems.some(it => tableOf(it) === tableId);
-      if (cooking) setActiveTab('cooking');
-    }
-  };
+  // The map here is view-only: clicking a table does nothing
+  const viewOnly = () => {};
 
   const jumpToTable = (tableId: string) => {
     const t = tables.find(x => x.Ma_ban === tableId);
@@ -195,8 +188,8 @@ export default function WaiterDashboard() {
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] gap-4 items-start">
         {/* 2. QUEUE — grouped by table */}
         <section className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 xl:sticky xl:top-0" id="waiter-queue">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div className="flex items-center rounded-full bg-gray-100 p-1 gap-1" role="tablist">
+          <div className="mb-3">
+            <div className="w-full grid grid-cols-3 rounded-full bg-gray-100 p-1 gap-1" role="tablist">
               {([
                 ['ready', 'Chờ lên món', readyItems.length],
                 ['cooking', 'Trong bếp', cookingItems.length],
@@ -207,7 +200,7 @@ export default function WaiterDashboard() {
                   role="tab"
                   aria-selected={activeTab === k}
                   onClick={() => setActiveTab(k)}
-                  className={`h-9 px-3 rounded-full text-[13px] cursor-pointer whitespace-nowrap transition inline-flex items-center gap-1.5 ${
+                  className={`h-9 px-2 rounded-full text-[13px] cursor-pointer whitespace-nowrap transition inline-flex items-center justify-center gap-1.5 min-w-0 ${
                     activeTab === k ? 'bg-white text-gray-900 font-semibold shadow-sm' : 'text-gray-600 hover:text-gray-900'
                   }`}
                 >
@@ -218,15 +211,6 @@ export default function WaiterDashboard() {
                 </button>
               ))}
             </div>
-            {tableFilter && (
-              <button
-                onClick={() => setTableFilter(null)}
-                className="h-8 pl-3 pr-2 rounded-full bg-gray-900 text-white text-[12px] inline-flex items-center gap-1 cursor-pointer"
-                title="Bỏ lọc bàn"
-              >
-                Bàn {tableFilter} <X size={13} />
-              </button>
-            )}
           </div>
 
           {shownGroups.length === 0 ? (
@@ -238,7 +222,7 @@ export default function WaiterDashboard() {
                 {activeTab === 'ready' ? 'Chưa có món nào chờ lên' : activeTab === 'served' ? 'Hôm nay chưa lên món nào' : 'Bếp đang rảnh'}
               </p>
               <p className="text-[12px] text-gray-500 mt-0.5">
-                {tableFilter ? `Bàn ${tableFilter} không có món ở mục này.` : activeTab === 'ready' ? 'Món bếp làm xong sẽ hiện ở đây.' : activeTab === 'served' ? 'Món đã lên cho khách trong ngày sẽ hiện ở đây.' : 'Chưa có món nào đang chờ hoặc đang nấu.'}
+                {activeTab === 'ready' ? 'Món bếp làm xong sẽ hiện ở đây.' : activeTab === 'served' ? 'Món đã lên cho khách trong ngày sẽ hiện ở đây.' : 'Chưa có món nào đang chờ hoặc đang nấu.'}
               </p>
             </div>
           ) : (
@@ -340,14 +324,14 @@ export default function WaiterDashboard() {
             </div>
             <div className="min-w-0">
               {floorView === '3d' ? (
-                <Floor3DView floor={activeFloor} items={roomItems} onTableClick={pickTable} />
+                <Floor3DView floor={activeFloor} items={roomItems} onTableClick={viewOnly} />
               ) : (
-                <FloorPlanRoom floor={activeFloor} items={roomItems} onTableClick={pickTable} />
+                <FloorPlanRoom floor={activeFloor} items={roomItems} onTableClick={viewOnly} />
               )}
             </div>
           </div>
           <p className="text-[12px] text-gray-500">
-            Viền vàng = bàn có món chờ lên. Bấm vào bàn để chỉ xem món của bàn đó.
+            Viền vàng = bàn có món chờ lên.
           </p>
         </section>
       </div>
