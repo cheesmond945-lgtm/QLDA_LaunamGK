@@ -153,7 +153,7 @@ interface RestaurantContextType {
   startTableSession: (tableId: string, phone: string, guestsCount?: number, existingCode?: string, customerName?: string) => Promise<string>;
   placeCustomerOrder: (tableId: string, cartItems: { dishId: string; quantity: number; notes: string }[]) => Promise<string>;
   updateOrderItemStatus: (detailId: string, newStatus: OrderItemStatus, opts?: { silent?: boolean }) => Promise<{ success: boolean; error?: string }>;
-  cancelOrderItem: (detailId: string) => Promise<{ success: boolean; error?: string }>;
+  cancelOrderItem: (detailId: string, opts?: { reason?: string; markOutOfStock?: boolean }) => Promise<{ success: boolean; error?: string }>;
   addEmployee: (emp: Omit<Employee, 'Ma_nhan_vien'>) => void;
   updateEmployee: (emp: Employee) => void;
   deleteEmployee: (id: string) => void;
@@ -463,16 +463,25 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     }
   };
   
-  const cancelOrderItem = async (detailId: string): Promise<{ success: boolean; error?: string }> => {
+  const cancelOrderItem = async (
+    detailId: string,
+    opts?: { reason?: string; markOutOfStock?: boolean }
+  ): Promise<{ success: boolean; error?: string }> => {
+    const byStaff = !!opts?.reason;
     try {
       const res = await fetch(`/api/order-details/${detailId}/cancel`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ operatorId: 'guest', operatorName: 'Khách hàng' })
+        body: JSON.stringify({
+          operatorId: byStaff ? currentUser?.Ma_nhan_vien : 'guest',
+          operatorName: byStaff ? currentUser?.Ho_ten : 'Khách hàng',
+          reason: opts?.reason,
+          markOutOfStock: opts?.markOutOfStock,
+        })
       });
       const data = await res.json();
       if (data.success) {
-        addToast('Đã hủy món đang chờ bếp tiếp nhận.', 'success');
+        addToast(byStaff ? 'Đã huỷ món và báo cho khách.' : 'Đã hủy món đang chờ bếp tiếp nhận.', 'success');
         refreshData();
         return { success: true };
       }

@@ -113,6 +113,7 @@ export interface OrderDetail {
   Trang_thai_mon: OrderItemStatus;
   Ghi_chu: string;
   Thoi_gian_dat: string; // ISO string to track elapsed time (Kanban)
+  Ly_do_huy?: string; // set when the kitchen cancels the dish
 }
 
 export interface RawMaterial {

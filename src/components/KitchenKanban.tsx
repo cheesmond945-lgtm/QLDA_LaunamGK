@@ -20,6 +20,7 @@ export default function KitchenKanban() {
     materials,
     tables,
     updateOrderItemStatus,
+    cancelOrderItem,
     updateDish,
     logSystemAction,
   } = useRestaurantStore();
@@ -67,7 +68,15 @@ export default function KitchenKanban() {
     });
   };
 
-  const handleToggleDishStatus = (dishId: string, current: DishStatus) => {
+  // Out of stock / can't cook: cancel the line, tell the customer, hide the dish from the menu
+  const handleKitchenCancel = async (detailId: string, dishName: string, tableId: string) => {
+    if (!window.confirm(`Báo hết và huỷ món "${dishName}" của bàn ${tableId}?\nKhách sẽ thấy món chuyển sang "Đã huỷ – Bếp báo hết món", và món bị ẩn khỏi thực đơn.`)) return;
+    setKitchenError(null);
+    const res = await cancelOrderItem(detailId, { reason: 'Bếp báo hết món', markOutOfStock: true });
+    if (!res.success) setKitchenError(res.error || 'Không huỷ được món.');
+  };
+
+  const handleToggleDishStatus =(dishId: string, current: DishStatus) => {
     // Toggles between Còn phục vụ / Hết món
     const nextStatus = current === DishStatus.CON_PHUC_VU ? DishStatus.HET_MON : DishStatus.CON_PHUC_VU;
     const dish = dishes.find(d => d.Ma_mon === dishId);
@@ -200,6 +209,7 @@ export default function KitchenKanban() {
                           tableId={tableOf(item)}
                           showActions={col.actions}
                           onStatusChange={col.actions ? (nextStatus) => handleUpdateStatus(item.Ma_detail_id, nextStatus) : undefined}
+                          onCancel={col.status === OrderItemStatus.DANG_CHO ? () => handleKitchenCancel(item.Ma_detail_id, dish?.Ten_mon || 'món', tableOf(item)) : undefined}
                         />
                       );
                     })}
