@@ -29,66 +29,47 @@ var defaultDbState = {
     { id: "mv006", username: "bep02", password_hash: hashPassword("123456"), role: "B\u1EBFp", name: "Nguy\u1EC5n V\u0103n F", status: "Ng\u1EEBng ho\u1EA1t \u0111\u1ED9ng", phone: "0911222333" }
   ],
   dining_tables: [
-    // Floor 1 (B01-B14)
+    // Floor 1 (B01-B06) — smaller floor: kitchen + reception counter
     { id: "B01", floor: 1, capacity: 4, status: "trong" },
     { id: "B02", floor: 1, capacity: 4, status: "trong" },
     { id: "B03", floor: 1, capacity: 4, status: "trong" },
     { id: "B04", floor: 1, capacity: 6, status: "co_khach" },
-    { id: "B05", floor: 1, capacity: 4, status: "trong" },
-    { id: "B06", floor: 1, capacity: 4, status: "trong" },
-    { id: "B07", floor: 1, capacity: 4, status: "trong" },
-    { id: "B08", floor: 1, capacity: 4, status: "trong" },
-    { id: "B09", floor: 1, capacity: 8, status: "co_khach" },
-    { id: "B10", floor: 1, capacity: 6, status: "trong" },
-    { id: "B11", floor: 1, capacity: 4, status: "trong" },
-    { id: "B12", floor: 1, capacity: 4, status: "trong" },
-    { id: "B13", floor: 1, capacity: 4, status: "trong" },
-    { id: "B14", floor: 1, capacity: 4, status: "co_khach" },
-    // Floor 2 (B15-B28)
-    { id: "B15", floor: 2, capacity: 4, status: "trong" },
-    { id: "B16", floor: 2, capacity: 4, status: "trong" },
-    { id: "B17", floor: 2, capacity: 4, status: "trong" },
-    { id: "B18", floor: 2, capacity: 6, status: "co_khach" },
-    { id: "B19", floor: 2, capacity: 4, status: "trong" },
-    { id: "B20", floor: 2, capacity: 4, status: "trong" },
-    { id: "B21", floor: 2, capacity: 4, status: "trong" },
-    { id: "B22", floor: 2, capacity: 4, status: "trong" },
-    { id: "B23", floor: 2, capacity: 8, status: "co_khach" },
-    { id: "B24", floor: 2, capacity: 4, status: "trong" },
-    { id: "B25", floor: 2, capacity: 6, status: "trong" },
-    { id: "B26", floor: 2, capacity: 4, status: "trong" },
-    { id: "B27", floor: 2, capacity: 4, status: "trong" },
-    { id: "B28", floor: 2, capacity: 4, status: "co_khach" },
-    // Floor 3 (B29-B42)
-    { id: "B29", floor: 3, capacity: 4, status: "trong" },
-    { id: "B30", floor: 3, capacity: 4, status: "trong" },
-    { id: "B31", floor: 3, capacity: 4, status: "trong" },
-    { id: "B32", floor: 3, capacity: 6, status: "trong" },
-    { id: "B33", floor: 3, capacity: 4, status: "trong" },
-    { id: "B34", floor: 3, capacity: 4, status: "trong" },
-    { id: "B35", floor: 3, capacity: 4, status: "trong" },
-    { id: "B36", floor: 3, capacity: 4, status: "trong" },
-    { id: "B37", floor: 3, capacity: 8, status: "trong" },
-    { id: "B38", floor: 3, capacity: 4, status: "trong" },
-    { id: "B39", floor: 3, capacity: 6, status: "trong" },
-    { id: "B40", floor: 3, capacity: 4, status: "trong" },
-    { id: "B41", floor: 3, capacity: 4, status: "trong" },
-    { id: "B42", floor: 3, capacity: 4, status: "trong" },
-    // Floor 4 (B43-B56)
-    { id: "B43", floor: 4, capacity: 4, status: "trong" },
-    { id: "B44", floor: 4, capacity: 4, status: "trong" },
-    { id: "B45", floor: 4, capacity: 4, status: "trong" },
-    { id: "B46", floor: 4, capacity: 6, status: "trong" },
-    { id: "B47", floor: 4, capacity: 4, status: "trong" },
-    { id: "B48", floor: 4, capacity: 4, status: "trong" },
-    { id: "B49", floor: 4, capacity: 4, status: "trong" },
-    { id: "B50", floor: 4, capacity: 4, status: "trong" },
-    { id: "B51", floor: 4, capacity: 8, status: "trong" },
-    { id: "B52", floor: 4, capacity: 4, status: "trong" },
-    { id: "B53", floor: 4, capacity: 6, status: "trong" },
-    { id: "B54", floor: 4, capacity: 4, status: "trong" },
-    { id: "B55", floor: 4, capacity: 4, status: "trong" },
-    { id: "B56", floor: 4, capacity: 4, status: "trong" }
+    { id: "B05", floor: 1, capacity: 4, status: "co_khach" },
+    { id: "B06", floor: 1, capacity: 4, status: "co_khach" },
+    // Floor 2 (B07-B15) — Christmas check-in corner
+    { id: "B07", floor: 2, capacity: 4, status: "trong" },
+    { id: "B08", floor: 2, capacity: 6, status: "co_khach" },
+    { id: "B09", floor: 2, capacity: 4, status: "trong" },
+    { id: "B10", floor: 2, capacity: 4, status: "trong" },
+    { id: "B11", floor: 2, capacity: 4, status: "trong" },
+    { id: "B12", floor: 2, capacity: 4, status: "trong" },
+    { id: "B13", floor: 2, capacity: 8, status: "co_khach" },
+    { id: "B14", floor: 2, capacity: 4, status: "trong" },
+    { id: "B15", floor: 2, capacity: 6, status: "trong" },
+    // Floor 3 (B16-B26)
+    { id: "B16", floor: 3, capacity: 4, status: "trong" },
+    { id: "B17", floor: 3, capacity: 4, status: "trong" },
+    { id: "B18", floor: 3, capacity: 4, status: "trong" },
+    { id: "B19", floor: 3, capacity: 6, status: "trong" },
+    { id: "B20", floor: 3, capacity: 4, status: "trong" },
+    { id: "B21", floor: 3, capacity: 4, status: "trong" },
+    { id: "B22", floor: 3, capacity: 4, status: "trong" },
+    { id: "B23", floor: 3, capacity: 4, status: "trong" },
+    { id: "B24", floor: 3, capacity: 8, status: "trong" },
+    { id: "B25", floor: 3, capacity: 4, status: "trong" },
+    { id: "B26", floor: 3, capacity: 6, status: "trong" },
+    // Floor 4 (B27-B37)
+    { id: "B27", floor: 4, capacity: 4, status: "trong" },
+    { id: "B28", floor: 4, capacity: 4, status: "trong" },
+    { id: "B29", floor: 4, capacity: 4, status: "trong" },
+    { id: "B30", floor: 4, capacity: 6, status: "trong" },
+    { id: "B31", floor: 4, capacity: 4, status: "trong" },
+    { id: "B32", floor: 4, capacity: 4, status: "trong" },
+    { id: "B33", floor: 4, capacity: 4, status: "trong" },
+    { id: "B34", floor: 4, capacity: 4, status: "trong" },
+    { id: "B35", floor: 4, capacity: 8, status: "trong" },
+    { id: "B36", floor: 4, capacity: 4, status: "trong" },
+    { id: "B37", floor: 4, capacity: 6, status: "trong" }
   ],
   customers: [
     { id: "kh001", phone: "0912345678" },
@@ -142,8 +123,8 @@ var defaultDbState = {
   ],
   table_sessions: [
     { id: "s_B04", table_id: "B04", customer_id: "kh001", start_time: new Date(Date.now() - 45 * 6e4).toISOString(), end_time: null, share_code: "0987.654.321", status: "active", guests_count: 4 },
-    { id: "s_B09", table_id: "B09", customer_id: "kh002", start_time: new Date(Date.now() - 90 * 6e4).toISOString(), end_time: null, share_code: "0912.345.678", status: "active", guests_count: 5 },
-    { id: "s_B14", table_id: "B14", customer_id: "kh003", start_time: new Date(Date.now() - 555 * 6e4).toISOString(), end_time: null, share_code: "0934.567.890", status: "active", guests_count: 2 }
+    { id: "s_B09", table_id: "B05", customer_id: "kh002", start_time: new Date(Date.now() - 90 * 6e4).toISOString(), end_time: null, share_code: "0912.345.678", status: "active", guests_count: 5 },
+    { id: "s_B14", table_id: "B06", customer_id: "kh003", start_time: new Date(Date.now() - 555 * 6e4).toISOString(), end_time: null, share_code: "0934.567.890", status: "active", guests_count: 2 }
   ],
   orders: [
     { id: "o_B04_1", session_id: "s_B04", created_at: new Date(Date.now() - 40 * 6e4).toISOString(), service_status: "\u0110ang ch\u1EBF bi\u1EBFn", total_amount: 617e3 },
@@ -944,8 +925,7 @@ app.post("/api/materials", (req, res) => {
     unit,
     stock_current: stock_current ? Number(stock_current) : 0,
     stock_min: stock_min ? Number(stock_min) : 0,
-    stock_max: stock_max ? Number(stock_max) : 1e4,
-    status: "Ho\u1EA1t \u0111\u1ED9ng"
+    stock_max: stock_max ? Number(stock_max) : 1e4
   };
   db.save("raw_materials", [...materials, newMat]);
   logAction(operatorId || "system", operatorName || "Kho", "Khai b\xE1o nguy\xEAn li\u1EC7u", `Th\xEAm m\u1EDBi v\u1EADt t\u01B0 "${name}" v\xE0o danh m\u1EE5c`);
@@ -954,28 +934,33 @@ app.post("/api/materials", (req, res) => {
 app.put("/api/materials/:id", (req, res) => {
   const { id } = req.params;
   const { name, unit, stock_current, stock_min, stock_max, status, operatorId, operatorName } = req.body;
-  if (stock_min !== void 0 && stock_max !== void 0 && Number(stock_min) >= Number(stock_max)) {
+  if (status !== void 0 && status !== "Ho\u1EA1t \u0111\u1ED9ng" && status !== "Ng\u1EEBng ho\u1EA1t \u0111\u1ED9ng") {
+    return res.status(400).json({ error: "Tr\u1EA1ng th\xE1i nguy\xEAn li\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7." });
+  }
+  if (stock_min >= stock_max) {
     return res.status(400).json({ error: "Ng\u01B0\u1EE1ng t\u1ED3n t\u1ED1i thi\u1EC3u ph\u1EA3i nh\u1ECF h\u01A1n ng\u01B0\u1EE1ng t\u1ED3n t\u1ED1i \u0111a! (BR05)" });
   }
   const materials = db.get("raw_materials");
   const mIdx = materials.findIndex((m) => m.id === id);
   if (mIdx === -1) return res.status(404).json({ error: "Kh\xF4ng t\xECm th\u1EA5y nguy\xEAn v\u1EADt li\u1EC7u." });
-  const oldStatus = materials[mIdx].status || "Ho\u1EA1t \u0111\u1ED9ng";
+  const oldStatus = materials[mIdx].status;
   materials[mIdx] = {
     id,
     name: name || materials[mIdx].name,
     unit: unit || materials[mIdx].unit,
     stock_current: stock_current !== void 0 ? Number(stock_current) : materials[mIdx].stock_current,
-    stock_min: stock_min !== void 0 ? Number(stock_min) : materials[mIdx].stock_min,
-    stock_max: stock_max !== void 0 ? Number(stock_max) : materials[mIdx].stock_max,
+    stock_min: Number(stock_min),
+    stock_max: Number(stock_max),
     status: status || materials[mIdx].status || "Ho\u1EA1t \u0111\u1ED9ng"
   };
+  const statusChanged = (oldStatus || "Ho\u1EA1t \u0111\u1ED9ng") !== materials[mIdx].status;
   db.save("raw_materials", materials);
-  let actionDesc = `S\u1EEDa c\u1EA5u h\xECnh \u0111\u1ECBnh m\u1EE9c t\u1ED3n kho cho "${materials[mIdx].name}"`;
-  if (status && status !== oldStatus) {
-    actionDesc = status === "Ng\u1EEBng ho\u1EA1t \u0111\u1ED9ng" ? `Ng\u1EEBng s\u1EED d\u1EE5ng v\u1EADt t\u01B0 "${materials[mIdx].name}"` : `K\xEDch ho\u1EA1t l\u1EA1i v\u1EADt t\u01B0 "${materials[mIdx].name}"`;
+  if (statusChanged) {
+    const verb = materials[mIdx].status === "Ng\u1EEBng ho\u1EA1t \u0111\u1ED9ng" ? "Ng\u1EEBng s\u1EED d\u1EE5ng" : "K\xEDch ho\u1EA1t l\u1EA1i";
+    logAction(operatorId || "system", operatorName || "Kho", `${verb} nguy\xEAn li\u1EC7u`, `${verb} v\u1EADt t\u01B0 "${materials[mIdx].name}"`);
+  } else {
+    logAction(operatorId || "system", operatorName || "Kho", "C\u1EADp nh\u1EADt nguy\xEAn li\u1EC7u", `S\u1EEDa c\u1EA5u h\xECnh \u0111\u1ECBnh m\u1EE9c t\u1ED3n kho cho "${materials[mIdx].name}"`);
   }
-  logAction(operatorId || "system", operatorName || "Kho", "C\u1EADp nh\u1EADt nguy\xEAn li\u1EC7u", actionDesc);
   return res.json({ success: true, material: materials[mIdx] });
 });
 app.post("/api/materials/:id/adjust", (req, res) => {
@@ -1087,7 +1072,29 @@ app.post("/api/reservations", (req, res) => {
   if (!tableId || !customerName || !phone || !date || !time) {
     return res.status(400).json({ error: "Vui l\xF2ng nh\u1EADp \u0111\u1EA7y \u0111\u1EE7 c\xE1c th\xF4ng tin \u0111\u1EB7t b\xE0n tr\u01B0\u1EDBc." });
   }
+  const LOCK_MINUTES = 150;
   const reservations = db.get("table_reservations");
+  const [newH, newM] = time.split(":").map(Number);
+  const newTotalMin = newH * 60 + newM;
+  const conflict = reservations.find((r) => {
+    if (r.table_id !== tableId) return false;
+    if (r.reservation_date !== date) return false;
+    if (r.status !== "Ch\u1EDD \u0111\u1EBFn") return false;
+    const [exH, exM] = r.reservation_time.split(":").map(Number);
+    const exTotalMin = exH * 60 + exM;
+    return Math.abs(newTotalMin - exTotalMin) < LOCK_MINUTES;
+  });
+  if (conflict) {
+    const [cH, cM] = conflict.reservation_time.split(":").map(Number);
+    const unlockMin = cH * 60 + cM + LOCK_MINUTES;
+    const unlockStr = `${String(Math.floor(unlockMin / 60)).padStart(2, "0")}:${String(unlockMin % 60).padStart(2, "0")}`;
+    return res.status(409).json({
+      success: false,
+      error: `B\xE0n ${tableId} \u0111\xE3 \u0111\u01B0\u1EE3c \u0111\u1EB7t l\xFAc ${conflict.reservation_time}. Slot ti\u1EBFp theo ch\u1EC9 \u0111\u01B0\u1EE3c \u0111\u1EB7t t\u1EEB ${unlockStr}.`,
+      conflictTime: conflict.reservation_time,
+      unlockTime: unlockStr
+    });
+  }
   const newRes = {
     id: `db_${Date.now()}`,
     table_id: tableId,
@@ -1124,7 +1131,7 @@ app.post("/api/logs", (req, res) => {
 app.get("/api/reports/materials", (req, res) => {
   const from = req.query.from;
   const to = req.query.to;
-  const materials = db.get("raw_materials").filter((mat) => mat.status !== "Ng\u1EEBng ho\u1EA1t \u0111\u1ED9ng");
+  const materials = db.get("raw_materials");
   const txs = db.get("inventory_transactions");
   const filteredTxs = txs.filter((tx) => {
     const d = tx.created_at.split("T")[0];
@@ -1191,7 +1198,7 @@ app.get("/api/reports/export", (req, res) => {
     });
   } else if (type === "materials") {
     csvContent += "M\xE3 NVL,T\xEAn Nguy\xEAn Li\u1EC7u,\u0110\u01A1n V\u1ECB,T\u1ED3n \u0110\u1EA7u K\u1EF3,Nh\u1EADp Trong K\u1EF3,Xu\u1EA5t Ti\xEAu Th\u1EE5,T\u1ED3n Hi\u1EC7n T\u1EA1i\n";
-    const materials = db.get("raw_materials").filter((mat) => mat.status !== "Ng\u1EEBng ho\u1EA1t \u0111\u1ED9ng");
+    const materials = db.get("raw_materials");
     const txs = db.get("inventory_transactions");
     const filteredTxs = txs.filter((tx) => {
       const d = tx.created_at.split("T")[0];

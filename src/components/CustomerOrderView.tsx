@@ -144,16 +144,34 @@ export default function CustomerOrderView() {
   // QR Session states
   const [phoneNumber, setPhoneNumber] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [hasExplicitTableParam] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.split('?')[1] || '');
+    return !!(params.get('table') || params.get('tableId') || hashParams.get('table') || hashParams.get('tableId'));
+  });
+  const [hasPickedTableManually, setHasPickedTableManually] = useState(false);
   const [tableId, setTableId] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.split('?')[1] || '');
-    return params.get('table') || params.get('tableId') || hashParams.get('table') || hashParams.get('tableId') || 'B04';
+    const raw = params.get('table') || params.get('tableId') || hashParams.get('table') || hashParams.get('tableId') || 'B04';
+    return raw.trim().toUpperCase();
   });
   const [enteredCode, setEnteredCode] = useState('');
   const [activeStep, setActiveStep] = useState<'phone' | 'menu' | 'dish_detail' | 'cart' | 'success' | 'tracking'>('phone');
   
   const [currentSessionCode, setCurrentSessionCode] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+
+  // Auto-select an active table when opened at /customer without ?table= and default B04 has no active session
+  useEffect(() => {
+    if (hasExplicitTableParam || hasPickedTableManually || activeStep !== 'phone') return;
+    const activeSessions = sessions.filter(s => s.Trang_thai === 'active');
+    if (activeSessions.length === 0) return;
+    const currentHasSession = activeSessions.some(s => s.Ma_ban.toUpperCase() === tableId.toUpperCase());
+    if (!currentHasSession) {
+      setTableId(activeSessions[0].Ma_ban.toUpperCase());
+    }
+  }, [sessions, hasExplicitTableParam, hasPickedTableManually, activeStep, tableId]);
 
   // Cart Local state
   interface CartItem {
@@ -201,23 +219,28 @@ export default function CustomerOrderView() {
   // Submit Phone / Check in as Host
   const handlePhoneSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    
-    // Check if table has an active session
-    const activeSess = sessions.find(s => s.Ma_ban === tableId && s.Trang_thai === 'active');
+
+    const normalizedTable = tableId.trim().toUpperCase();
+    // Pick the most recent active session for this table
+    const activeSess = sessions
+      .filter(s => s.Ma_ban.trim().toUpperCase() === normalizedTable && s.Trang_thai === 'active')
+      .sort((a, b) => new Date(b.Thoi_gian_bat_dau).getTime() - new Date(a.Thoi_gian_bat_dau).getTime())[0];
+
     if (!activeSess) {
-      setErrorMessage('Bàn chưa được kích hoạt. Vui lòng liên hệ nhân viên.');
+      setErrorMessage(`Bàn ${normalizedTable} chưa được kích hoạt. Vui lòng chọn đúng bàn đang mở hoặc liên hệ nhân viên.`);
       return;
     }
 
-    const trimmedEntered = phoneNumber.trim();
+    const trimmedEntered = phoneNumber.replace(/\D/g, '');
     if (trimmedEntered.length !== 10) {
       setErrorMessage('Số điện thoại phải gồm 10 chữ số.');
       return;
     }
 
-    const savedPhone = (activeSess.customer_phone || '').trim();
+    const linkedCustomerPhone = customers.find(c => c.Ma_khach_hang === activeSess.Ma_khach_hang)?.So_dien_thoai || '';
+    const savedPhone = (activeSess.customer_phone || linkedCustomerPhone || '').replace(/\D/g, '');
     if (savedPhone && trimmedEntered !== savedPhone) {
-      setErrorMessage('Số điện thoại không đúng với số điện thoại đăng ký cho phiên bàn này.');
+      setErrorMessage(`Số điện thoại không đúng với SĐT đã đăng ký cho bàn ${activeSess.Ma_ban}.`);
       return;
     }
 
@@ -885,10 +908,38 @@ export default function CustomerOrderView() {
                   <span className="text-[9px] opacity-75 leading-none">Bàn</span>
                   <span className="font-display text-[16px] font-semibold leading-tight">{tableId}</span>
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold text-gray-900">Chào mừng quý khách!</p>
                   <p className="text-[12.5px] text-gray-500">{currentTable ? `Tầng ${currentTable.Tang} · ${currentTable.Suc_chua} chỗ ngồi` : 'Nhập SĐT để bắt đầu gọi món'}</p>
                 </div>
+                {tables.length > 0 && (
+                  <select
+                    aria-label="Chọn bàn"
+                    value={tableId}
+                    onChange={e => {
+                      setHasPickedTableManually(true);
+                      setTableId(e.target.value);
+                      setErrorMessage('');
+                    }}
+                    className="h-9 max-w-[118px] rounded-xl border border-[#EADCC8] bg-white px-2 text-[12px] font-semibold text-gray-800 cursor-pointer"
+                  >
+                    {[...tables]
+                      .sort((a, b) => {
+                        const aActive = sessions.some(s => s.Ma_ban === a.Ma_ban && s.Trang_thai === 'active') ? 0 : 1;
+                        const bActive = sessions.some(s => s.Ma_ban === b.Ma_ban && s.Trang_thai === 'active') ? 0 : 1;
+                        if (aActive !== bActive) return aActive - bActive;
+                        return a.Ma_ban.localeCompare(b.Ma_ban);
+                      })
+                      .map(t => {
+                        const isOpen = sessions.some(s => s.Ma_ban === t.Ma_ban && s.Trang_thai === 'active');
+                        return (
+                          <option key={t.Ma_ban} value={t.Ma_ban}>
+                            {t.Ma_ban}{isOpen ? ' (Đang mở)' : ''}
+                          </option>
+                        );
+                      })}
+                  </select>
+                )}
               </div>
 
               <form onSubmit={handlePhoneSubmit} className="pt-4 space-y-2.5">
@@ -905,7 +956,10 @@ export default function CustomerOrderView() {
                     className="w-full bg-transparent border-none outline-none text-[17px] font-medium tracking-wider text-gray-900 placeholder-gray-400 focus:ring-0 focus:shadow-none"
                     placeholder="Số điện thoại của bàn"
                     value={phoneNumber}
-                    onChange={e => setPhoneNumber(e.target.value.replace(/\D/g, ''))}
+                    onChange={e => {
+                      setPhoneNumber(e.target.value.replace(/\D/g, ''));
+                      if (errorMessage) setErrorMessage('');
+                    }}
                   />
                 </div>
                 <p className="text-[12px] text-gray-500 leading-snug px-1 [@media(max-height:640px)]:hidden">Ăn chung bàn? Nhập SĐT người đã mở bàn để cùng gọi món.</p>

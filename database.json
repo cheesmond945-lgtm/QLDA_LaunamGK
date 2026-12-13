@@ -78,7 +78,7 @@
       "id": "B04",
       "floor": 1,
       "capacity": 6,
-      "status": "co_khach"
+      "status": "trong"
     },
     {
       "id": "B05",
@@ -102,7 +102,7 @@
       "id": "B08",
       "floor": 2,
       "capacity": 6,
-      "status": "co_khach"
+      "status": "trong"
     },
     {
       "id": "B09",
@@ -319,6 +319,22 @@
     {
       "id": "cust_1796697176172",
       "phone": "0123456789"
+    },
+    {
+      "id": "cust_1796811175865",
+      "phone": "0232343434"
+    },
+    {
+      "id": "cust_1796811331174",
+      "phone": "0942582004"
+    },
+    {
+      "id": "cust_1796811384150",
+      "phone": "0389359536"
+    },
+    {
+      "id": "cust_1796812248729",
+      "phone": "1234567890"
     }
   ],
   "categories": [
@@ -397,7 +413,7 @@
       "price": 645000,
       "description": "Combo Tri kỉ ( 2 khách ) chế biến từ nguyên liệu tươi ngon nhất, chuẩn vị Lẩu nấm Gia Khánh.",
       "image_url": "/images/dishes/m05.jpg",
-      "status": "Còn phục vụ"
+      "status": "Hết món"
     },
     {
       "id": "m06",
@@ -433,7 +449,7 @@
       "price": 1080000,
       "description": "Combo 4 khách  - chim câu chế biến từ nguyên liệu tươi ngon nhất, chuẩn vị Lẩu nấm Gia Khánh.",
       "image_url": "/images/dishes/m09.jpg",
-      "status": "Còn phục vụ"
+      "status": "Hết món"
     },
     {
       "id": "m10",
@@ -1544,7 +1560,7 @@
       "id": "nvl11",
       "name": "Canh đặc biệt",
       "unit": "l",
-      "stock_current": 2,
+      "stock_current": 0.5,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1608,7 +1624,7 @@
       "id": "nvl19",
       "name": "Đậu phụ",
       "unit": "kg",
-      "stock_current": 4.7,
+      "stock_current": 4.55,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1616,7 +1632,7 @@
       "id": "nvl20",
       "name": "Khoai môn",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.85,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1624,7 +1640,7 @@
       "id": "nvl21",
       "name": "Rau tổng hợp",
       "unit": "kg",
-      "stock_current": 4.5,
+      "stock_current": 4.25,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1632,7 +1648,7 @@
       "id": "nvl22",
       "name": "Mỳ Gia Khánh",
       "unit": "cái",
-      "stock_current": 4998,
+      "stock_current": 4997,
       "stock_min": 1000,
       "stock_max": 20000
     },
@@ -1640,7 +1656,7 @@
       "id": "nvl23",
       "name": "Khoai lang chiên",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.85,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1648,7 +1664,7 @@
       "id": "nvl24",
       "name": "Thịt gà ác",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.9,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1656,7 +1672,7 @@
       "id": "nvl25",
       "name": "Thịt bò",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.9,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1664,7 +1680,7 @@
       "id": "nvl26",
       "name": "Thịt cá chình",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.9,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1672,7 +1688,7 @@
       "id": "nvl27",
       "name": "Nấm đông trùng",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.9,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1680,7 +1696,7 @@
       "id": "nvl28",
       "name": "Nấm gan bò",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.9,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1688,7 +1704,7 @@
       "id": "nvl29",
       "name": "Set 6 nấm thiên nhiên",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.75,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1864,7 +1880,7 @@
       "id": "nvl50",
       "name": "Khoai lang",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.85,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1872,7 +1888,7 @@
       "id": "nvl51",
       "name": "Khoai tây",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.85,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -1992,7 +2008,7 @@
       "id": "nvl63",
       "name": "Rau cải xanh",
       "unit": "kg",
-      "stock_current": 5,
+      "stock_current": 4.75,
       "stock_min": 1,
       "stock_max": 20
     },
@@ -2129,14 +2145,92 @@
   ],
   "table_sessions": [
     {
+      "id": "s_B01_8746",
+      "table_id": "B01",
+      "customer_id": "cust_1796812248729",
+      "customer_phone": "1234567890",
+      "start_time": "2026-12-09T10:30:48.746Z",
+      "end_time": "2026-12-09T16:30:49.142Z",
+      "share_code": "1UP2",
+      "status": "completed",
+      "guests_count": 2,
+      "customer_name": "Minh",
+      "created_by": "mv001"
+    },
+    {
+      "id": "s_B06_1460",
+      "table_id": "B06",
+      "customer_id": "kh002",
+      "customer_phone": "0987654321",
+      "start_time": "2026-12-09T10:21:51.460Z",
+      "end_time": "2026-12-09T16:21:52.972Z",
+      "share_code": "50BQ",
+      "status": "completed",
+      "guests_count": 2,
+      "customer_name": "Khách vãng lai",
+      "created_by": "mv001"
+    },
+    {
+      "id": "s_B05_3610",
+      "table_id": "B05",
+      "customer_id": "cust_1796697176172",
+      "customer_phone": "0123456789",
+      "start_time": "2026-12-09T10:17:23.611Z",
+      "end_time": "2026-12-09T16:18:52.138Z",
+      "share_code": "4LX6",
+      "status": "completed",
+      "guests_count": 4,
+      "customer_name": "Khách vãng lai",
+      "created_by": "mv001"
+    },
+    {
+      "id": "s_B06_4165",
+      "table_id": "B06",
+      "customer_id": "cust_1796811384150",
+      "customer_phone": "0389359536",
+      "start_time": "2026-12-09T10:16:24.165Z",
+      "end_time": "2026-12-09T10:17:08.437Z",
+      "share_code": "XKDP",
+      "status": "completed",
+      "guests_count": 2,
+      "customer_name": "Hải",
+      "created_by": "mv001"
+    },
+    {
+      "id": "s_B12_1183",
+      "table_id": "B12",
+      "customer_id": "cust_1796811331174",
+      "customer_phone": "0942582004",
+      "start_time": "2026-12-09T10:15:31.183Z",
+      "end_time": "2026-12-09T16:18:52.138Z",
+      "share_code": "M9PR",
+      "status": "completed",
+      "guests_count": 2,
+      "customer_name": "Khách vãng lai",
+      "created_by": "mv001"
+    },
+    {
+      "id": "s_B24_5882",
+      "table_id": "B24",
+      "customer_id": "cust_1796811175865",
+      "customer_phone": "0232343434",
+      "start_time": "2026-12-09T10:12:55.882Z",
+      "end_time": "2026-12-09T16:18:52.138Z",
+      "share_code": "HVPN",
+      "status": "completed",
+      "guests_count": 2,
+      "customer_name": "Hải",
+      "created_by": "mv001"
+    },
+    {
       "id": "s_B04_6183",
       "table_id": "B04",
       "customer_id": "cust_1796697176172",
       "customer_phone": "0123456789",
       "start_time": "2026-12-08T02:32:56.183Z",
-      "end_time": null,
+      "end_time": "2026-12-08T16:32:58.924Z",
       "share_code": "PRAR",
-      "status": "active",
+      "status": "completed",
       "guests_count": 2,
       "customer_name": "dgxc",
       "created_by": "mv001"
@@ -2823,10 +2917,17 @@
   ],
   "orders": [
     {
+      "id": "o_B01_9735",
+      "session_id": "s_B01_8746",
+      "created_at": "2026-12-09T16:30:09.737Z",
+      "service_status": "Đã phục vụ",
+      "total_amount": 1833000
+    },
+    {
       "id": "o_B04_3994",
       "session_id": "s_B04_6183",
       "created_at": "2026-12-08T07:30:13.998Z",
-      "service_status": "Đang chuẩn bị",
+      "service_status": "Đang chế biến",
       "total_amount": 2855000
     },
     {
@@ -3280,6 +3381,46 @@
   ],
   "order_details": [
     {
+      "id": "od_1796833809737_0",
+      "order_id": "o_B01_9735",
+      "dish_id": "m12",
+      "quantity": 1,
+      "price_at_time": 55000,
+      "item_status": "Đã phục vụ",
+      "notes": "",
+      "ordered_at": "2026-12-09T16:30:09.737Z"
+    },
+    {
+      "id": "od_1796833809737_1",
+      "order_id": "o_B01_9735",
+      "dish_id": "m13",
+      "quantity": 1,
+      "price_at_time": 50000,
+      "item_status": "Đã phục vụ",
+      "notes": "",
+      "ordered_at": "2026-12-09T16:30:09.737Z"
+    },
+    {
+      "id": "od_1796833809737_2",
+      "order_id": "o_B01_9735",
+      "dish_id": "m14",
+      "quantity": 1,
+      "price_at_time": 50000,
+      "item_status": "Đã phục vụ",
+      "notes": "",
+      "ordered_at": "2026-12-09T16:30:09.737Z"
+    },
+    {
+      "id": "od_1796833809737_3",
+      "order_id": "o_B01_9735",
+      "dish_id": "m02",
+      "quantity": 1,
+      "price_at_time": 1678000,
+      "item_status": "Đã phục vụ",
+      "notes": "",
+      "ordered_at": "2026-12-09T16:30:09.737Z"
+    },
+    {
       "id": "od_1796715013998_0",
       "order_id": "o_B04_3994",
       "dish_id": "m09",
@@ -3295,7 +3436,7 @@
       "dish_id": "m23",
       "quantity": 1,
       "price_at_time": 25000,
-      "item_status": "Đang chờ",
+      "item_status": "Đã phục vụ",
       "notes": "",
       "ordered_at": "2026-12-08T07:30:13.998Z"
     },
@@ -6538,6 +6679,422 @@
   ],
   "system_logs": [
     {
+      "id": "log_1797057738437_36ns",
+      "employee_id": "mv004",
+      "employee_name": "Phạm Thị D",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-12T06:42:18.437Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B04_3994 sang \"Đã phục vụ\""
+    },
+    {
+      "id": "log_1797057719614_xpr0",
+      "employee_id": "mv004",
+      "employee_name": "Phạm Thị D",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-12T06:41:59.614Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đã phục vụ\""
+    },
+    {
+      "id": "log_1797057719548_pezv",
+      "employee_id": "mv004",
+      "employee_name": "Phạm Thị D",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-12T06:41:59.549Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đã phục vụ\""
+    },
+    {
+      "id": "log_1797057719434_w2b2",
+      "employee_id": "mv004",
+      "employee_name": "Phạm Thị D",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-12T06:41:59.434Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đã phục vụ\""
+    },
+    {
+      "id": "log_1797055614806_g8hz",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Đăng xuất hệ thống",
+      "created_at": "2026-12-12T06:06:54.806Z",
+      "changed_data": "Đăng xuất phiên làm việc"
+    },
+    {
+      "id": "log_1797055611519_0ogp",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-12T06:06:51.519Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đã hoàn thành\""
+    },
+    {
+      "id": "log_1797055610541_4crt",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Thiếu hụt nguyên liệu",
+      "created_at": "2026-12-12T06:06:50.541Z",
+      "changed_data": "Bếp từ chối nấu món \"Combo Tri kỉ ( 2 khách )\" do thiếu: Canh đặc biệt (Thiếu 1l)"
+    },
+    {
+      "id": "log_1797055609410_a6oj",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-12T06:06:49.410Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đang chế biến\""
+    },
+    {
+      "id": "log_1797055609389_ldmd",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Khấu trừ kho tự động",
+      "created_at": "2026-12-12T06:06:49.389Z",
+      "changed_data": "Đã trừ nguyên liệu cho chi tiết món m14 x1 trong đơn o_B01_9735"
+    },
+    {
+      "id": "log_1797055608195_iofe",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Thiếu hụt nguyên liệu",
+      "created_at": "2026-12-12T06:06:48.195Z",
+      "changed_data": "Bếp từ chối nấu món \"Combo 4 khách  - chim câu\" do thiếu: Canh đặc biệt (Thiếu 2.5l)"
+    },
+    {
+      "id": "log_1797055607518_x6y2",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Thiếu hụt nguyên liệu",
+      "created_at": "2026-12-12T06:06:47.518Z",
+      "changed_data": "Bếp từ chối nấu món \"Combo 4 khách  - chim câu\" do thiếu: Canh đặc biệt (Thiếu 2.5l)"
+    },
+    {
+      "id": "log_1797055606676_xhyj",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-12T06:06:46.676Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B04_3994 sang \"Đã hoàn thành\""
+    },
+    {
+      "id": "log_1797055605842_rph3",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-12T06:06:45.842Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đã hoàn thành\""
+    },
+    {
+      "id": "log_1797055603101_ux4o",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Đăng nhập hệ thống",
+      "created_at": "2026-12-12T06:06:43.101Z",
+      "changed_data": "Nhân viên đăng nhập với vai trò: Bếp"
+    },
+    {
+      "id": "log_1797055600464_wqin",
+      "employee_id": "mv004",
+      "employee_name": "Phạm Thị D",
+      "action": "Đăng xuất hệ thống",
+      "created_at": "2026-12-12T06:06:40.464Z",
+      "changed_data": "Đăng xuất phiên làm việc"
+    },
+    {
+      "id": "log_1797055589139_c5yb",
+      "employee_id": "mv004",
+      "employee_name": "Phạm Thị D",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-12T06:06:29.139Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đã phục vụ\""
+    },
+    {
+      "id": "log_1797055551166_bh02",
+      "employee_id": "mv004",
+      "employee_name": "Phạm Thị D",
+      "action": "Đăng nhập hệ thống",
+      "created_at": "2026-12-12T06:05:51.166Z",
+      "changed_data": "Nhân viên đăng nhập với vai trò: Phục vụ"
+    },
+    {
+      "id": "log_1797055547674_bqtp",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Đăng xuất hệ thống",
+      "created_at": "2026-12-12T06:05:47.674Z",
+      "changed_data": "Đăng xuất phiên làm việc"
+    },
+    {
+      "id": "log_1796834882628_0y67",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-09T16:48:02.628Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đang chế biến\""
+    },
+    {
+      "id": "log_1796834882610_doqs",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Khấu trừ kho tự động",
+      "created_at": "2026-12-09T16:48:02.610Z",
+      "changed_data": "Đã trừ nguyên liệu cho chi tiết món m13 x1 trong đơn o_B01_9735"
+    },
+    {
+      "id": "log_1796834879781_b1j8",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Thiếu hụt nguyên liệu",
+      "created_at": "2026-12-09T16:47:59.781Z",
+      "changed_data": "Bếp từ chối nấu món \"Combo Tri kỉ ( 2 khách )\" do thiếu: Canh đặc biệt (Thiếu 1l)"
+    },
+    {
+      "id": "log_1796834876700_cst6",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-09T16:47:56.700Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B04_3994 sang \"Đang chế biến\""
+    },
+    {
+      "id": "log_1796834876676_gtao",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Khấu trừ kho tự động",
+      "created_at": "2026-12-09T16:47:56.676Z",
+      "changed_data": "Đã trừ nguyên liệu cho chi tiết món m23 x1 trong đơn o_B04_3994"
+    },
+    {
+      "id": "log_1796834872717_wdi1",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-09T16:47:52.717Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đã hoàn thành\""
+    },
+    {
+      "id": "log_1796834867211_482j",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Thiếu hụt nguyên liệu",
+      "created_at": "2026-12-09T16:47:47.211Z",
+      "changed_data": "Bếp từ chối nấu món \"Combo 4 khách  - chim câu\" do thiếu: Canh đặc biệt (Thiếu 2.5l)"
+    },
+    {
+      "id": "log_1796834726179_uj7y",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-09T16:45:26.179Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đã hoàn thành\""
+    },
+    {
+      "id": "log_1796833934724_skdt",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-09T16:32:14.724Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đang chế biến\""
+    },
+    {
+      "id": "log_1796833934705_1lhz",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Khấu trừ kho tự động",
+      "created_at": "2026-12-09T16:32:14.705Z",
+      "changed_data": "Đã trừ nguyên liệu cho chi tiết món m02 x1 trong đơn o_B01_9735"
+    },
+    {
+      "id": "log_1796833932770_i9ln",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Cập nhật món ăn",
+      "created_at": "2026-12-09T16:32:12.770Z",
+      "changed_data": "Thay đổi trạng thái món ăn trong đơn o_B01_9735 sang \"Đang chế biến\""
+    },
+    {
+      "id": "log_1796833932751_yf4f",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Khấu trừ kho tự động",
+      "created_at": "2026-12-09T16:32:12.751Z",
+      "changed_data": "Đã trừ nguyên liệu cho chi tiết món m12 x1 trong đơn o_B01_9735"
+    },
+    {
+      "id": "log_1796833849145_fd2y",
+      "employee_id": "system",
+      "employee_name": "Hệ thống tự động",
+      "action": "Tự động đóng phiên quá hạn",
+      "created_at": "2026-12-09T16:30:49.145Z",
+      "changed_data": "Phiên s_B01_8746 của bàn B01 đã được đóng tự động do quá 6 tiếng hoặc quá ca."
+    },
+    {
+      "id": "log_1796833840477_mtp5",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Đăng nhập hệ thống",
+      "created_at": "2026-12-09T16:30:40.477Z",
+      "changed_data": "Nhân viên đăng nhập với vai trò: Bếp"
+    },
+    {
+      "id": "log_1796833838336_y6ax",
+      "employee_id": "mv001",
+      "employee_name": "Nguyễn Văn A",
+      "action": "Đăng xuất hệ thống",
+      "created_at": "2026-12-09T16:30:38.336Z",
+      "changed_data": "Đăng xuất phiên làm việc"
+    },
+    {
+      "id": "log_1796833809798_svy0",
+      "employee_id": "guest",
+      "employee_name": "Khách hàng",
+      "action": "Đặt món ăn",
+      "created_at": "2026-12-09T16:30:09.798Z",
+      "changed_data": "Khách bàn B01 gửi đơn o_B01_9735 gồm 4 món. Tạm tính 1,833,000đ"
+    },
+    {
+      "id": "log_1796833771312_2bbb",
+      "employee_id": "mv001",
+      "employee_name": "Nguyễn Văn A",
+      "action": "Đăng nhập hệ thống",
+      "created_at": "2026-12-09T16:29:31.312Z",
+      "changed_data": "Nhân viên đăng nhập với vai trò: Quản lý"
+    },
+    {
+      "id": "log_1796833769356_48x1",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Đăng xuất hệ thống",
+      "created_at": "2026-12-09T16:29:29.356Z",
+      "changed_data": "Đăng xuất phiên làm việc"
+    },
+    {
+      "id": "log_1796833377248_o5cf",
+      "employee_id": "mv003",
+      "employee_name": "Lê Văn C",
+      "action": "Đăng nhập hệ thống",
+      "created_at": "2026-12-09T16:22:57.248Z",
+      "changed_data": "Nhân viên đăng nhập với vai trò: Bếp"
+    },
+    {
+      "id": "log_1796833370633_kaxy",
+      "employee_id": "mv001",
+      "employee_name": "Nguyễn Văn A",
+      "action": "Đăng xuất hệ thống",
+      "created_at": "2026-12-09T16:22:50.633Z",
+      "changed_data": "Đăng xuất phiên làm việc"
+    },
+    {
+      "id": "log_1796833312975_2a5p",
+      "employee_id": "system",
+      "employee_name": "Hệ thống tự động",
+      "action": "Tự động đóng phiên quá hạn",
+      "created_at": "2026-12-09T16:21:52.975Z",
+      "changed_data": "Phiên s_B06_1460 của bàn B06 đã được đóng tự động do quá 6 tiếng hoặc quá ca."
+    },
+    {
+      "id": "log_1796833132178_hqc4",
+      "employee_id": "system",
+      "employee_name": "Hệ thống tự động",
+      "action": "Tự động đóng phiên quá hạn",
+      "created_at": "2026-12-09T16:18:52.178Z",
+      "changed_data": "Phiên s_B24_5882 của bàn B24 đã được đóng tự động do quá 6 tiếng hoặc quá ca."
+    },
+    {
+      "id": "log_1796833132160_29u0",
+      "employee_id": "system",
+      "employee_name": "Hệ thống tự động",
+      "action": "Tự động đóng phiên quá hạn",
+      "created_at": "2026-12-09T16:18:52.160Z",
+      "changed_data": "Phiên s_B12_1183 của bàn B12 đã được đóng tự động do quá 6 tiếng hoặc quá ca."
+    },
+    {
+      "id": "log_1796833132142_ibac",
+      "employee_id": "system",
+      "employee_name": "Hệ thống tự động",
+      "action": "Tự động đóng phiên quá hạn",
+      "created_at": "2026-12-09T16:18:52.142Z",
+      "changed_data": "Phiên s_B05_3610 của bàn B05 đã được đóng tự động do quá 6 tiếng hoặc quá ca."
+    },
+    {
+      "id": "log_1796812248837_ggcx",
+      "employee_id": "mv001",
+      "employee_name": "Nhân viên lễ tân",
+      "action": "Mở phiên đặt bàn",
+      "created_at": "2026-12-09T10:30:48.837Z",
+      "changed_data": "Kích hoạt bàn B01 cho Minh cùng SĐT 1234567890 - Khách ngồi: 2 - Mã: 1UP2"
+    },
+    {
+      "id": "log_1796811711658_v5m5",
+      "employee_id": "mv001",
+      "employee_name": "Nhân viên lễ tân",
+      "action": "Mở phiên đặt bàn",
+      "created_at": "2026-12-09T10:21:51.658Z",
+      "changed_data": "Kích hoạt bàn B06 cho Khách vãng lai cùng SĐT 0987654321 - Khách ngồi: 2 - Mã: 50BQ"
+    },
+    {
+      "id": "log_1796811647959_c5dj",
+      "employee_id": "mv001",
+      "employee_name": "Nguyễn Văn A",
+      "action": "Đăng nhập hệ thống",
+      "created_at": "2026-12-09T10:20:47.959Z",
+      "changed_data": "Nhân viên đăng nhập với vai trò: Quản lý"
+    },
+    {
+      "id": "log_1796811443821_ln0s",
+      "employee_id": "mv001",
+      "employee_name": "Nhân viên lễ tân",
+      "action": "Mở phiên đặt bàn",
+      "created_at": "2026-12-09T10:17:23.821Z",
+      "changed_data": "Kích hoạt bàn B05 cho Khách vãng lai cùng SĐT 0123456789 - Khách ngồi: 4 - Mã: 4LX6"
+    },
+    {
+      "id": "log_1796811428581_b2m2",
+      "employee_id": "mv001",
+      "employee_name": "Nguyễn Văn A",
+      "action": "Thanh toán & Đóng phiên",
+      "created_at": "2026-12-09T10:17:08.581Z",
+      "changed_data": "Hoàn tất phiên s_B06_4165 cho bàn B06. Bàn trả về trạng thái Trống."
+    },
+    {
+      "id": "log_1796811384259_9snr",
+      "employee_id": "mv001",
+      "employee_name": "Nhân viên lễ tân",
+      "action": "Mở phiên đặt bàn",
+      "created_at": "2026-12-09T10:16:24.259Z",
+      "changed_data": "Kích hoạt bàn B06 cho Hải cùng SĐT 0389359536 - Khách ngồi: 2 - Mã: XKDP"
+    },
+    {
+      "id": "log_1796811331255_76bd",
+      "employee_id": "mv001",
+      "employee_name": "Nhân viên lễ tân",
+      "action": "Mở phiên đặt bàn",
+      "created_at": "2026-12-09T10:15:31.255Z",
+      "changed_data": "Kích hoạt bàn B12 cho Khách vãng lai cùng SĐT 0942582004 - Khách ngồi: 2 - Mã: M9PR"
+    },
+    {
+      "id": "log_1796811175968_b8j5",
+      "employee_id": "mv001",
+      "employee_name": "Nhân viên lễ tân",
+      "action": "Mở phiên đặt bàn",
+      "created_at": "2026-12-09T10:12:55.968Z",
+      "changed_data": "Kích hoạt bàn B24 cho Hải cùng SĐT 0232343434 - Khách ngồi: 2 - Mã: HVPN"
+    },
+    {
+      "id": "log_1796747586991_vd4u",
+      "employee_id": "mv001",
+      "employee_name": "Nguyễn Văn A",
+      "action": "Đăng nhập hệ thống",
+      "created_at": "2026-12-08T16:33:06.991Z",
+      "changed_data": "Nhân viên đăng nhập với vai trò: Quản lý"
+    },
+    {
+      "id": "log_1796747578930_dcwe",
+      "employee_id": "system",
+      "employee_name": "Hệ thống tự động",
+      "action": "Tự động đóng phiên quá hạn",
+      "created_at": "2026-12-08T16:32:58.930Z",
+      "changed_data": "Phiên s_B04_6183 của bàn B04 đã được đóng tự động do quá 6 tiếng hoặc quá ca."
+    },
+    {
       "id": "log_1796715014074_uio5",
       "employee_id": "guest",
       "employee_name": "Khách hàng",
@@ -8257,6 +8814,141 @@
     }
   ],
   "inventory_transactions": [
+    {
+      "id": "tx_1797055609364_yoy",
+      "material_id": "nvl51",
+      "transaction_type": "XUAT",
+      "quantity": 0.15,
+      "created_at": "2026-12-12T06:06:49.364Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_2"
+    },
+    {
+      "id": "tx_1796834882591_bip",
+      "material_id": "nvl50",
+      "transaction_type": "XUAT",
+      "quantity": 0.15,
+      "created_at": "2026-12-09T16:48:02.591Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_1"
+    },
+    {
+      "id": "tx_1796834876653_r95",
+      "material_id": "nvl63",
+      "transaction_type": "XUAT",
+      "quantity": 0.25,
+      "created_at": "2026-12-09T16:47:56.653Z",
+      "reference_id": "o_B04_3994",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796715013998_1"
+    },
+    {
+      "id": "tx_1796833934686_8x1",
+      "material_id": "nvl11",
+      "transaction_type": "XUAT",
+      "quantity": 1.5,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_wbr",
+      "material_id": "nvl23",
+      "transaction_type": "XUAT",
+      "quantity": 0.15,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_z7y",
+      "material_id": "nvl24",
+      "transaction_type": "XUAT",
+      "quantity": 0.1,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_u9v",
+      "material_id": "nvl25",
+      "transaction_type": "XUAT",
+      "quantity": 0.1,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_58z",
+      "material_id": "nvl26",
+      "transaction_type": "XUAT",
+      "quantity": 0.1,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_8qe",
+      "material_id": "nvl27",
+      "transaction_type": "XUAT",
+      "quantity": 0.1,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_jin",
+      "material_id": "nvl28",
+      "transaction_type": "XUAT",
+      "quantity": 0.1,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_1eg",
+      "material_id": "nvl29",
+      "transaction_type": "XUAT",
+      "quantity": 0.25,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_ded",
+      "material_id": "nvl19",
+      "transaction_type": "XUAT",
+      "quantity": 0.15,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_qmc",
+      "material_id": "nvl21",
+      "transaction_type": "XUAT",
+      "quantity": 0.25,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833934686_p4o",
+      "material_id": "nvl22",
+      "transaction_type": "XUAT",
+      "quantity": 1,
+      "created_at": "2026-12-09T16:32:14.686Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_3"
+    },
+    {
+      "id": "tx_1796833932725_iz5",
+      "material_id": "nvl20",
+      "transaction_type": "XUAT",
+      "quantity": 0.15,
+      "created_at": "2026-12-09T16:32:12.725Z",
+      "reference_id": "o_B01_9735",
+      "notes": "Khấu trừ tự động chế biến chi tiết đơn od_1796833809737_0"
+    },
     {
       "id": "tx_1781485353243",
       "material_id": "nvl77",

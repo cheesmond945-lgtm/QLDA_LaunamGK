@@ -1911,6 +1911,16 @@ export default function ReceptionLayout() {
                         <p className="mt-2 text-sm font-black text-gray-900">{maskPhoneNumber(activeSessionOfModalTable.customer_phone || activeSessionOfModalTable.So_dien_thoai || '')}</p>
                       </div>
                     </div>
+
+                    <a
+                      href={`/customer?table=${encodeURIComponent(currentModalTable?.Ma_ban || '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-red-200 bg-white px-4 py-2.5 text-xs font-bold text-[#EE3124] hover:bg-red-100/60 transition"
+                    >
+                      <ArrowUpRight size={15} />
+                      Mở trang gọi món khách (Bàn {currentModalTable?.Ma_ban})
+                    </a>
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

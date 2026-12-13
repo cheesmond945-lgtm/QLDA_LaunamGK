@@ -241,7 +241,8 @@ app.get('/api/sessions', (req, res) => {
 
 
 app.post(['/api/sessions', '/api/sessions/start'], (req, res) => {
-  const { tableId, phone, guestsCount, existingCode, createdBy, customerName } = req.body;
+  const { tableId: rawTableId, phone, guestsCount, existingCode, createdBy, customerName } = req.body;
+  const tableId = typeof rawTableId === 'string' ? rawTableId.trim().toUpperCase() : '';
   if (!tableId || !phone) {
     return res.status(400).json({ error: 'Thiếu thông tin số bàn hoặc số điện thoại.' });
   }
@@ -252,10 +253,20 @@ app.post(['/api/sessions', '/api/sessions/start'], (req, res) => {
     return res.status(400).json({ error: 'Số điện thoại phải gồm 10 chữ số.' });
   }
 
-  const sessions = db.get('table_sessions');
+  const tables = db.get('dining_tables');
+  const tblIdx = tables.findIndex(t => t.id === tableId);
+  let sessions = db.get('table_sessions');
   const activeSess = sessions.find(s => s.table_id === tableId && s.status === 'active');
   if (activeSess) {
-    return res.json({ success: true, shareCode: activeSess.share_code, sessionId: activeSess.id });
+    // If table is genuinely occupied, keep existing session; otherwise close orphaned session so new phone takes effect
+    if (tblIdx !== -1 && tables[tblIdx].status === 'co_khach') {
+      return res.json({ success: true, shareCode: activeSess.share_code, sessionId: activeSess.id });
+    }
+    sessions = sessions.map(s =>
+      s.table_id === tableId && s.status === 'active'
+        ? { ...s, status: 'completed' as const, end_time: new Date().toISOString() }
+        : s
+    );
   }
 
   // Find or register customer
@@ -287,8 +298,6 @@ app.post(['/api/sessions', '/api/sessions/start'], (req, res) => {
   db.save('table_sessions', [newSession, ...sessions]);
 
   // Update table status to co_khach
-  const tables = db.get('dining_tables');
-  const tblIdx = tables.findIndex(t => t.id === tableId);
   if (tblIdx !== -1) {
     tables[tblIdx].status = 'co_khach';
     db.save('dining_tables', tables);
