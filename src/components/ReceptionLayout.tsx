@@ -51,7 +51,7 @@ export default function ReceptionLayout() {
     dishes,
     reservations,
     customers,
-    addReservation,
+    refreshData,
     updateReservationStatus,
     setTableStatusManual,
     startTableSession,
@@ -241,14 +241,17 @@ export default function ReceptionLayout() {
       if (booking.So_dien_thoai.includes(searchQuery)) return true;
     }
 
-    // Check active session phone code
-    const sess = sessions.find(s => s.Ma_ban === tableId && s.Trang_thai === 'active');
+    // Khách đang ngồi: tìm theo mã phiên, SĐT hoặc tên khách (không phân biệt dấu)
+    const fold = (str: string) => str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+    const q = fold(searchQuery);
+    const qDigits = searchQuery.replace(/\D/g, '');
+    const sess: any = sessions.find(s => s.Ma_ban === tableId && s.Trang_thai === 'active');
     if (sess) {
-      if (sess.Ma_phien_code && sess.Ma_phien_code.includes(searchQuery)) return true;
-      if (sess.Ma_khach_hang) {
-        const cust = customers?.find(c => c.Ma_khach_hang === sess.Ma_khach_hang);
-        if (cust && cust.So_dien_thoai.includes(searchQuery)) return true;
-      }
+      if (sess.Ma_phien_code && fold(sess.Ma_phien_code).includes(q)) return true;
+      const cust = sess.Ma_khach_hang ? customers?.find(c => c.Ma_khach_hang === sess.Ma_khach_hang) : undefined;
+      const phone = String(sess.customer_phone || cust?.So_dien_thoai || '');
+      if (qDigits.length >= 3 && phone.includes(qDigits)) return true;
+      if (sess.customer_name && fold(String(sess.customer_name)).includes(q)) return true;
     }
 
     return false;
@@ -377,7 +380,12 @@ export default function ReceptionLayout() {
     if (frontendConflict) {
       const unlockMin = frontendConflict.start + BOOKING_LOCK_MINUTES;
       const unlockStr = `${String(Math.floor(unlockMin / 60)).padStart(2, '0')}:${String(unlockMin % 60).padStart(2, '0')}`;
-      setBookingConflictError(`Bàn đã được đặt lúc ${frontendConflict.label}. Slot tiếp theo chỉ được đặt từ ${unlockStr}.`);
+      const beforeMin = frontendConflict.start - BOOKING_LOCK_MINUTES;
+      const beforeStr = beforeMin >= 0 ? `${String(Math.floor(beforeMin / 60)).padStart(2, '0')}:${String(beforeMin % 60).padStart(2, '0')}` : '';
+      setBookingConflictError(
+        `Giờ ${selectedCalendarTime} trùng lịch đặt lúc ${frontendConflict.label} (mỗi lượt cách nhau ít nhất 2 giờ 30 phút). ` +
+        (beforeStr ? `Chỉ đặt được từ ${beforeStr} trở về trước hoặc từ ${unlockStr}.` : `Chỉ đặt được từ ${unlockStr}.`)
+      );
       return;
     }
     setBookingConflictError('');
@@ -406,15 +414,9 @@ export default function ReceptionLayout() {
       setBookingConflictError('');
       setShowManualBookingSuccess(true);
       playNotificationSound('new_order');
-      // Refresh reservations via store
-      addReservation({
-        Ma_ban: tableId,
-        Ten_khach_hang: bookName.trim(),
-        So_dien_thoai: bookPhone.trim(),
-        Ngay_dat: selectedCalendarDate,
-        Gio_dat: selectedCalendarTime,
-        Trang_thai: 'Chờ đến'
-      });
+      // Lịch đã lưu ở lần POST trên; chỉ tải lại dữ liệu (không gửi lần 2)
+      addToast('Lịch đặt bàn trước đã lưu thành công.', 'success');
+      refreshData();
       setTimeout(() => {
         setShowManualBookingSuccess(false);
         setIsModalOpen(false);
@@ -538,6 +540,9 @@ export default function ReceptionLayout() {
       return;
     }
     setSelectedTableId(tableId);
+    // Số khách mặc định không được vượt sức chứa của bàn vừa chọn
+    const cap = tables.find(t => t.Ma_ban === tableId)?.Suc_chua ?? 4;
+    setInstantGuests(Math.min(2, cap));
     setShowClosingConfirm(false);
     setShowCallConfirm(false);
     setShowFullPhone(false);
@@ -1284,6 +1289,8 @@ export default function ReceptionLayout() {
           st === TableStatus.CO_KHACH ? { l: 'Có khách', c: 'bg-red-50 text-[#C0271E] border-red-100' }
           : st === 'BOOKED' ? { l: 'Đã đặt trước', c: 'bg-[#F1EAFE] text-[#5B33B5] border-[#E2D6FB]' }
           : st === 'LOCKED_PREP' ? { l: 'Sắp có khách đặt', c: 'bg-amber-50 text-amber-700 border-amber-100' }
+          : st === TableStatus.CHUAN_BI ? { l: 'Chuẩn bị đón khách', c: 'bg-sky-50 text-sky-700 border-sky-100' }
+          : st === TableStatus.DANG_DON ? { l: 'Đang dọn', c: 'bg-orange-50 text-orange-700 border-orange-100' }
           : { l: 'Đang trống', c: 'bg-emerald-50 text-emerald-700 border-emerald-100' };
         const closeModal = () => { setIsModalOpen(false); setSelectedTableId(null); };
         const field = 'w-full h-11 pl-10 pr-3 rounded-xl border border-gray-200 bg-white text-[14px] text-gray-900 placeholder-gray-400 focus:border-[#EE3124] focus:outline-none focus:ring-2 focus:ring-red-100 transition';
@@ -1330,8 +1337,25 @@ export default function ReceptionLayout() {
               )}
 
               {/* Case 1: FREE (or locked for an upcoming booking) — two tabs: open now / book */}
-              {(st === TableStatus.TRONG || st === 'LOCKED_PREP') && (
+              {(st === TableStatus.TRONG || st === 'LOCKED_PREP' || st === TableStatus.CHUAN_BI) && (
                 <div className="space-y-4">
+                  {st === TableStatus.CHUAN_BI && (
+                    <div className="rounded-2xl border border-sky-100 bg-sky-50 p-3.5 flex items-center gap-3">
+                      <AlertCircle className="text-sky-600 shrink-0" size={18} />
+                      <p className="flex-1 text-[13px] text-sky-900">Bàn đang <b>chuẩn bị đón khách</b>. Có thể mở bàn / đặt trước bên dưới, hoặc trả bàn về Trống.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTableStatusManual(currentModalTable.Ma_ban, TableStatus.TRONG);
+                          closeModal();
+                          alert(`Đã chuyển trạng thái bàn ${currentModalTable.Ma_ban} về Trống thành công.`);
+                        }}
+                        className="shrink-0 h-9 px-3 rounded-xl border border-sky-200 bg-white text-[12.5px] font-medium text-sky-800 hover:bg-sky-100 cursor-pointer"
+                      >
+                        Trả về Trống
+                      </button>
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 rounded-full bg-[#F1EBE2] p-1" role="tablist">
                     {([
                       ['now', 'Mở bàn ngay', Play],
@@ -1370,6 +1394,23 @@ export default function ReceptionLayout() {
                     const minutesUntilNextBooking = nextBooking ? nextBooking.time - selTotalMin : null;
                     const cannotCreate = minutesUntilNextBooking !== null && minutesUntilNextBooking < TEMP_SESSION_MINUTES + BOOKING_PREP_BUFFER_MINUTES;
 
+                    // Đang xem thời điểm tương lai: phiên luôn tạo ở hiện tại nên không cho "Mở bàn ngay"
+                    if (viewMode === 'FUTURE') {
+                      return (
+                        <div className="rounded-2xl border border-[#E2D6FB] bg-[#F7F3FE] p-4 flex items-start gap-3">
+                          <AlertCircle className="mt-0.5 text-[#7C4DDB] shrink-0" size={20} />
+                          <div className="text-[13px] text-[#3E2380] leading-relaxed">
+                            <p className="font-semibold">Đang xem thời điểm tương lai</p>
+                            <p className="mt-0.5">
+                              Phiên bàn luôn được mở tại thời điểm hiện tại, nên không thể "Mở bàn ngay" khi đang xem {selectedCalendarTime} ngày {selectedCalendarDate.split('-').reverse().join('/')}.
+                              Hãy dùng <b>Đặt trước</b> cho giờ này, hoặc quay về thời điểm hiện tại để mở bàn.
+                            </p>
+                            <button onClick={() => setFreeTab('book')} className="mt-2 text-[12.5px] font-medium text-[#7C4DDB] hover:underline cursor-pointer">Đặt trước cho giờ này →</button>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     if (cannotCreate) {
                       return (
                         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-3">
@@ -1385,7 +1426,7 @@ export default function ReceptionLayout() {
                       );
                     }
 
-                    const ready = instantPhone.length === 10 && instantGuests >= 1 && instantGuests <= tableCapacity && viewMode !== 'PAST';
+                    const ready = instantPhone.length === 10 && instantGuests >= 1 && instantGuests <= tableCapacity && viewMode === 'REAL';
                     return (
                       <form
                         onSubmit={async (e) => {
@@ -1394,12 +1435,16 @@ export default function ReceptionLayout() {
                             alert('Số điện thoại phải gồm 10 chữ số.');
                             return;
                           }
+                          if (viewMode !== 'REAL') {
+                            alert('Chỉ mở bàn được khi đang xem thời điểm hiện tại.');
+                            return;
+                          }
                           try {
                             if (instantGuests < 1 || instantGuests > tableCapacity) return;
                             await startTableSession(currentModalTable.Ma_ban, instantPhone.trim(), instantGuests, undefined, instantCustomerName);
                             setInstantPhone('');
                             setInstantCustomerName('');
-                            setInstantGuests(currentModalTable?.Suc_chua ?? 4);
+                            setInstantGuests(Math.min(2, currentModalTable?.Suc_chua ?? 4));
                             setIsModalOpen(false);
                             setSelectedTableId(null);
                             addToast(`Đã mở bàn ${currentModalTable.Ma_ban}`, 'success');
@@ -1623,7 +1668,8 @@ export default function ReceptionLayout() {
                                     {bookingTimeOptions.map(option => {
                                       const [oH, oM] = option.split(':').map(Number);
                                       const oMin = oH * 60 + oM;
-                                      const conflict = lockedSlots.find(s => oMin >= s.start && oMin < s.end);
+                                      // Khóa cả các mốc trước lẫn sau lịch có sẵn chưa đủ 2,5 giờ
+                                      const conflict = lockedSlots.find(s => Math.abs(oMin - s.start) < BOOKING_LOCK_MINUTES);
                                       const isToday = selectedCalendarDate === getLocalDateValue();
                                       const now = new Date();
                                       const isPastTime = isToday && oMin <= now.getHours() * 60 + now.getMinutes();
@@ -1635,7 +1681,7 @@ export default function ReceptionLayout() {
                                           style={conflict || isPastTime ? { color: '#bbb' } : {}}
                                         >
                                           {option}
-                                          {conflict ? ` — đã có khách (${conflict.label})` : ''}
+                                          {conflict ? ` — trùng lịch ${conflict.label}` : ''}
                                           {isPastTime ? ' — đã qua' : ''}
                                         </option>
                                       );
@@ -1971,7 +2017,23 @@ export default function ReceptionLayout() {
                         <div className="absolute inset-0 bg-black/40" onClick={() => setShowClosingConfirm(false)} />
                         <div className="relative w-full max-w-md bg-white rounded-2xl border border-red-200 p-6 z-10 shadow-lg">
                           <p className="text-center text-sm font-black uppercase tracking-[0.18em] text-red-900 mb-3">Xác nhận kết thúc phiên?</p>
-                          <p className="text-center text-sm text-gray-700 mb-4">⚠️ KẾT THÚC PHIÊN PHỤC VỤ & chuyển bàn {currentModalTable?.Ma_ban} sang trống?</p>
+                          <p className="text-center text-sm text-gray-700 mb-4">⚠️ KẾT THÚC PHIÊN PHỤC VỤ & chuyển bàn {currentModalTable?.Ma_ban} sang "Đang dọn"?</p>
+                          {(() => {
+                            // Món chưa xong của phiên: cảnh báo trước khi kết thúc
+                            const sessionOrderIds = orders.filter(o => o.Ma_phien === activeSessionOfModalTable.Ma_phien).map(o => o.Ma_hd_dat_mon);
+                            const items = orderDetails.filter(od => sessionOrderIds.includes(od.Ma_hd_dat_mon));
+                            const waiting = items.filter(od => od.Trang_thai_mon === OrderItemStatus.DANG_CHO);
+                            const inKitchen = items.filter(od => od.Trang_thai_mon === OrderItemStatus.DANG_CHE_BIEN || od.Trang_thai_mon === OrderItemStatus.DA_HOAN_THANH);
+                            if (waiting.length === 0 && inKitchen.length === 0) return null;
+                            const qty = (list: typeof items) => list.reduce((sum, od) => sum + od.So_luong, 0);
+                            return (
+                              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[12.5px] text-amber-900 space-y-1" id="closing-unfinished-warning">
+                                <p className="font-bold">Bàn còn món chưa phục vụ xong:</p>
+                                {waiting.length > 0 && <p>• {qty(waiting)} phần chưa được bếp nhận — sẽ bị <b>hủy</b> và không tính tiền.</p>}
+                                {inKitchen.length > 0 && <p>• {qty(inKitchen)} phần đang nấu / chờ lên món — sẽ được <b>chốt là đã phục vụ</b> (đã trừ kho, vẫn tính tiền).</p>}
+                              </div>
+                            );
+                          })()}
                           <div className="flex gap-3">
                             <button
                               onClick={() => setShowClosingConfirm(false)}

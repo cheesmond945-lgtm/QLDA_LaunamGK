@@ -3,7 +3,7 @@
     {
       "id": "mv001",
       "username": "admin",
-      "password_hash": "hash_56760663",
+      "password_hash": "scrypt$HVBW4yjD4IrcFm_NyzoBGQ$LexjSranbWj2eJiDqICvNilGCUOFpyF2ThXPh2tItg0",
       "role": "Quản lý",
       "name": "Nguyễn Văn A",
       "status": "Hoạt động",
@@ -1485,7 +1485,7 @@
     {
       "dish_id": "m43",
       "material_id": "nvl10",
-      "quantity": 1500,
+      "quantity": 1,
       "unit": "chai"
     },
     {
@@ -6678,6 +6678,14 @@
     }
   ],
   "system_logs": [
+    {
+      "id": "log_1797224100772_enxv",
+      "employee_id": "mv001",
+      "employee_name": "Nguyễn Văn A",
+      "action": "Đăng nhập hệ thống",
+      "created_at": "2026-12-14T04:55:00.772Z",
+      "changed_data": "Nhân viên đăng nhập với vai trò: Quản lý"
+    },
     {
       "id": "log_1797057738437_36ns",
       "employee_id": "mv004",

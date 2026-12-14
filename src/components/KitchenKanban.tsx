@@ -27,6 +27,14 @@ export default function KitchenKanban() {
 
   const [activeSubTab, setActiveTab] = useState<'kanban' | 'lookup'>('kanban');
   const [searchQuery, setSearchQuery] = useState('');
+  // Tìm không dấu theo tên món / danh mục (giống màn khách và màn Kho)
+  const foldVN = (str: string) => str.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  const matchesDishSearch = (dish: { Ten_mon: string; Ma_danh_muc: string }) => {
+    const q = foldVN(searchQuery.trim());
+    if (!q) return true;
+    const catName = categories.find(c => c.Ma_danh_muc === dish.Ma_danh_muc)?.Ten_danh_muc || '';
+    return foldVN(dish.Ten_mon).includes(q) || foldVN(catName).includes(q);
+  };
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [selectedDishId, setSelectedDishId] = useState<string | null>(null);
   const [kitchenError, setKitchenError] = useState<string | null>(null);
@@ -292,9 +300,7 @@ export default function KitchenKanban() {
             <div className="space-y-2 overflow-y-auto max-h-[380px] pr-1" id="lookup-dishes-result">
               {dishes
                 .filter((dish) => {
-                  const matchesSearch =
-                    dish.Ten_mon.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                    (dish.Mo_ta || '').toLowerCase().includes(searchQuery.toLowerCase());
+                  const matchesSearch = matchesDishSearch(dish);
                   const matchesCategory =
                     selectedCategoryId === 'all' || dish.Ma_danh_muc === selectedCategoryId;
                   return matchesSearch && matchesCategory;
@@ -353,9 +359,7 @@ export default function KitchenKanban() {
                 })}
 
               {dishes.filter((dish) => {
-                const matchesSearch =
-                  dish.Ten_mon.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                  (dish.Mo_ta || '').toLowerCase().includes(searchQuery.toLowerCase());
+                const matchesSearch = matchesDishSearch(dish);
                 const matchesCategory =
                   selectedCategoryId === 'all' || dish.Ma_danh_muc === selectedCategoryId;
                 return matchesSearch && matchesCategory;

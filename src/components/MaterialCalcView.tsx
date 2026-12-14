@@ -24,6 +24,8 @@ type ForecastMaterial = {
   Ten_nvl: string;
   Don_vi_tinh: string;
   needed: number;
+  stock: number;
+  toBuy: number;
   sourceDishes: string[];
 };
 
@@ -52,6 +54,7 @@ type AnalysisResult = {
   basketCount: number;
   orderCount: number;
   totalHistoricalGuests: number;
+  forecastBasis: string;
 };
 
 const normalizeText = (value: string) =>
@@ -62,12 +65,20 @@ const normalizeText = (value: string) =>
     .replace(/Đ/g, 'D')
     .toLowerCase();
 
-const roundUp = (value: number) => Math.ceil(value);
+// Làm tròn lên 2 chữ số thập phân (tránh làm tròn 0,1 kg thành 1 kg)
+const roundUp = (value: number) => Math.ceil(Math.round(value * 1e6) / 1e4) / 100;
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const toLocalDateStr = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const parseLocalDate = (str: string) => {
+  const [y, m, d] = str.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+};
+const WEEKDAY_NAMES = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 
 export default function MaterialCalcView() {
   const { materials, recipes, dishes, orders, orderDetails, sessions } = useRestaurantStore();
   const [guestCount, setGuestCount] = useState<number>(100);
-  const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(() => toLocalDateStr(new Date()));
   const [hasForecast, setHasForecast] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [copied, setCopied] = useState(false);
@@ -133,10 +144,38 @@ export default function MaterialCalcView() {
     });
 
     const basketCount = baskets.length;
+
+    // Ngày phục vụ có ảnh hưởng: nếu 4 tuần gần nhất có ít nhất 2 phiên cùng thứ với ngày phục vụ
+    // thì tỉ lệ món/khách lấy theo các phiên cùng thứ đó; nếu không thì dùng 7 ngày gần nhất.
+    const targetWeekday = parseLocalDate(date).getDay();
+    const fourWeeksAgo = new Date(now);
+    fourWeeksAgo.setDate(now.getDate() - 28);
+    fourWeeksAgo.setHours(0, 0, 0, 0);
+    const sameDayOrders = orders.filter(order => {
+      const t = new Date(order.Thoi_gian);
+      return !Number.isNaN(t.getTime()) && t >= fourWeeksAgo && t <= now && t.getDay() === targetWeekday;
+    });
+    const sameDayOrderIds = new Set(sameDayOrders.map(o => o.Ma_hd_dat_mon));
+    const sameDaySessionOf = new Map(sameDayOrders.map(o => [o.Ma_hd_dat_mon, o.Ma_phien]));
+    const sameDayQty = new Map<string, number>();
+    const sameDaySessions = new Set<string>();
+    orderDetails
+      .filter(d => sameDayOrderIds.has(d.Ma_hd_dat_mon) && !String(d.Trang_thai_mon).includes('hủy'))
+      .forEach(d => {
+        sameDaySessions.add(sameDaySessionOf.get(d.Ma_hd_dat_mon) || d.Ma_hd_dat_mon);
+        sameDayQty.set(d.Ma_mon, (sameDayQty.get(d.Ma_mon) || 0) + Number(d.So_luong || 0));
+      });
+    const sameDayGuests = Array.from(sameDaySessions).reduce((sum, id) => sum + (sessionGuests.get(id) || 4), 0);
+    const useSameDay = sameDaySessions.size >= 2 && sameDayGuests > 0;
+    const forecastBasis = useSameDay
+      ? `Tỉ lệ món/khách theo ${sameDaySessions.size} phiên ${WEEKDAY_NAMES[targetWeekday]} trong 4 tuần gần nhất`
+      : `Chưa đủ dữ liệu ${WEEKDAY_NAMES[targetWeekday]} trong 4 tuần gần nhất, dùng tỉ lệ món/khách của 7 ngày gần nhất`;
+
     const baseForecast = new Map<string, number>();
     dishes.forEach(dish => {
-      const historicalQty = dishQty.get(dish.Ma_mon) || 0;
-      const qtyPerGuest = totalHistoricalGuests > 0 ? historicalQty / totalHistoricalGuests : 0;
+      const qtyPerGuest = useSameDay
+        ? (sameDayQty.get(dish.Ma_mon) || 0) / sameDayGuests
+        : totalHistoricalGuests > 0 ? (dishQty.get(dish.Ma_mon) || 0) / totalHistoricalGuests : 0;
       baseForecast.set(dish.Ma_mon, guestCount * qtyPerGuest);
     });
 
@@ -194,6 +233,8 @@ export default function MaterialCalcView() {
         Ten_nvl: material.Ten_nvl,
         Don_vi_tinh: material.Don_vi_tinh,
         needed: 0,
+        stock: material.Ton_kho_hien_tai,
+        toBuy: 0,
         sourceDishes: [],
       };
 
@@ -206,7 +247,11 @@ export default function MaterialCalcView() {
 
     return {
       materials: Array.from(materialNeeds.values())
-        .map(item => ({ ...item, needed: roundUp(item.needed) }))
+        .map(item => {
+          const needed = roundUp(item.needed);
+          // Đối chiếu tồn kho hiện tại: chỉ cần nhập thêm phần thiếu
+          return { ...item, needed, toBuy: roundUp(Math.max(0, needed - item.stock)) };
+        })
         .sort((a, b) => b.needed - a.needed),
       dishForecasts: Array.from(dishQty.entries())
         .map(([dishId, historicalQty]) => ({
@@ -220,8 +265,9 @@ export default function MaterialCalcView() {
       basketCount,
       orderCount: recentOrders.length,
       totalHistoricalGuests,
+      forecastBasis,
     };
-  }, [dishes, guestCount, materials, orderDetails, orders, recipes, sessions]);
+  }, [dishes, guestCount, materials, orderDetails, orders, recipes, sessions, date]);
 
   const filteredResults = useMemo(() => {
     if (!analysis) return [];
@@ -236,7 +282,7 @@ export default function MaterialCalcView() {
     });
   }, [analysis, searchQuery]);
 
-  const formattedDateString = new Date(date).toLocaleDateString('vi-VN', {
+  const formattedDateString = `${WEEKDAY_NAMES[parseLocalDate(date).getDay()]}, ` + parseLocalDate(date).toLocaleDateString('vi-VN', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -245,7 +291,7 @@ export default function MaterialCalcView() {
   const handleCalculate = (e: React.FormEvent) => {
     e.preventDefault();
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = toLocalDateStr(new Date());
     if (date < todayStr) {
       alert('Ngày phục vụ dự kiến không được ở quá khứ.');
       return;
@@ -270,10 +316,10 @@ export default function MaterialCalcView() {
 
     let text = `DANH SÁCH NGUYÊN VẬT LIỆU DỰ KIẾN - LẨU NẤM GIA KHÁNH\n`;
     text += `Ngày phục vụ: ${formattedDateString} | Số khách dự kiến: ${guestCount}\n`;
-    text += `Cơ sở: phân tích giỏ hàng 7 ngày gần nhất (${analysis.basketCount} phiên, ${analysis.orderCount} đơn)\n`;
+    text += `Cơ sở: ${analysis.forecastBasis}\n`;
     text += `-------------------------------------------\n`;
     analysis.materials.forEach((row, index) => {
-      text += `${index + 1}. ${row.Ten_nvl}: ${row.needed.toLocaleString('vi-VN')} ${row.Don_vi_tinh}\n`;
+      text += `${index + 1}. ${row.Ten_nvl}: cần ${row.needed.toLocaleString('vi-VN')} ${row.Don_vi_tinh}, tồn ${row.stock.toLocaleString('vi-VN')}, cần nhập thêm ${row.toBuy.toLocaleString('vi-VN')} ${row.Don_vi_tinh}\n`;
     });
 
     navigator.clipboard.writeText(text).then(() => {
@@ -326,7 +372,7 @@ export default function MaterialCalcView() {
             <input
               type="date"
               required
-              min={new Date().toISOString().split('T')[0]}
+              min={toLocalDateStr(new Date())}
               className="w-full px-4 py-2.5 bg-[#FAF9F6] border border-gray-200 focus:border-[#EE3124] focus:ring-1 focus:ring-[#EE3124] rounded-lg font-bold text-gray-800 outline-none transition-all cursor-pointer"
               value={date}
               onChange={e => {
@@ -454,6 +500,7 @@ export default function MaterialCalcView() {
               <span className="text-[10px] font-black tracking-widest uppercase text-white/80 block">Quy mô ca phục vụ</span>
               <span className="text-2xl font-black font-mono block mt-1">{guestCount.toLocaleString('vi-VN')} khách</span>
               <span className="text-[11px] text-white/90 font-medium block mt-1.5">Áp dụng ngày: {formattedDateString}</span>
+              <span className="text-[10px] text-white/80 block mt-1 leading-snug">{analysis.forecastBasis}</span>
             </div>
 
             <div className="bg-white border border-gray-200 p-5 rounded-xl shadow-sm">
@@ -471,6 +518,9 @@ export default function MaterialCalcView() {
               <span className="text-2xl font-black font-mono text-[#EE3124] block mt-1">
                 {analysis.materials.length} loại
               </span>
+              <span className="text-[11px] text-gray-500 font-medium block mt-1">
+                {analysis.materials.filter(m => m.toBuy > 0).length} loại cần nhập thêm so với tồn kho
+              </span>
               <span className="text-[11px] text-gray-500 font-medium block mt-1.5">Món nổi bật: {topDish}</span>
             </div>
           </div>
@@ -481,7 +531,7 @@ export default function MaterialCalcView() {
               Ngày phục vụ: <strong>{formattedDateString}</strong> | Số khách dự kiến: <strong>{guestCount}</strong>
             </p>
             <p className="text-xs text-gray-500">
-              Cơ sở: phân tích giỏ hàng 7 ngày gần nhất, không đối chiếu tồn kho hiện tại.
+              Cơ sở: {analysis.forecastBasis}; đã đối chiếu tồn kho hiện tại.
             </p>
           </div>
 
@@ -530,6 +580,8 @@ export default function MaterialCalcView() {
                       <th className="py-4 px-4 w-1/3">Nguyên vật liệu</th>
                       <th className="py-4 px-4 text-center">Đơn vị</th>
                       <th className="py-4 px-4 text-right">Nhu cầu dự kiến</th>
+                      <th className="py-4 px-4 text-right">Tồn hiện tại</th>
+                      <th className="py-4 px-4 text-right">Cần nhập thêm</th>
                       <th className="py-4 px-6">Phát sinh từ món</th>
                     </tr>
                   </thead>
@@ -541,6 +593,12 @@ export default function MaterialCalcView() {
                         <td className="py-4 px-4 text-center font-bold text-gray-400">{row.Don_vi_tinh}</td>
                         <td className="py-4 px-4 text-right font-mono font-black text-[#EE3124] text-sm">
                           {row.needed.toLocaleString('vi-VN')} {row.Don_vi_tinh}
+                        </td>
+                        <td className="py-4 px-4 text-right font-mono font-bold text-gray-600">
+                          {row.stock.toLocaleString('vi-VN')}
+                        </td>
+                        <td className={`py-4 px-4 text-right font-mono font-black ${row.toBuy > 0 ? 'text-amber-700' : 'text-green-600'}`}>
+                          {row.toBuy > 0 ? `${row.toBuy.toLocaleString('vi-VN')} ${row.Don_vi_tinh}` : 'Đủ'}
                         </td>
                         <td className="py-4 px-6 text-gray-500">
                           {row.sourceDishes.slice(0, 4).join(', ')}

@@ -61,7 +61,7 @@ Mật khẩu của tất cả tài khoản: **`123456`**. Màn đăng nhập cũ
 2. Mở http://localhost:3000/customer, nhập `0123456789` và bấm **Xem thực đơn**. Chọn món rồi bấm **Gửi đơn xuống bếp**.
 3. Đăng nhập `bep01`, bấm **Nhận nấu · trừ kho** rồi **Nấu xong**. Nếu kho thiếu nguyên liệu, bấm **Báo hết · huỷ món**.
 4. Đăng nhập `phucvu01` để lên món.
-5. Quay lại `letan01`, bấm bàn B12, sau đó bấm **Kết thúc & trả bàn**.
+5. Quay lại `letan01`, bấm bàn B12, sau đó bấm **Kết thúc & trả bàn**. Bàn chuyển sang **Đang dọn**; bấm lại B12 → **Bắt đầu dọn bàn** → **Dọn xong · trả bàn trống** để bàn về Trống.
 
 > Khách chỉ vào được thực đơn khi bàn đã được lễ tân mở phiên, và phải nhập đúng SĐT đã dùng để mở bàn.
 

@@ -10,6 +10,7 @@ type ImportRow = {
   newMaterialName?: string;
   newMaterialUnit?: string;
   quantity: number | '';
+  price: number | '';
   newMinStock: number | '';
   notes: string;
   searchQuery: string;
@@ -19,12 +20,13 @@ type ImportRow = {
     newMaterialName?: string;
     newMaterialUnit?: string;
     quantity?: string;
+    price?: string;
     newMinStock?: string;
   };
 };
 
 export default function WarehouseView() {
-  const { materials, adjustInventory, updateMaterial, addNewMaterial } = useRestaurantStore();
+  const { materials, updateMaterial, addNewMaterial, addImportReceipt } = useRestaurantStore();
 
   // Helper to remove accents from Vietnamese string
   const removeAccents = (str: string) => {
@@ -55,6 +57,33 @@ export default function WarehouseView() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [importRows, setImportRows] = useState<ImportRow[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // Thông tin biên bản nhập kho (BR06/BR07): người giao + ảnh/PDF chứng từ bắt buộc
+  const [shipperName, setShipperName] = useState('');
+  const [receiptFile, setReceiptFile] = useState<{ name: string; data: string } | null>(null);
+  const [receiptError, setReceiptError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const normName = (str: string) => removeAccents(str.trim().replace(/\s+/g, ' ').toLowerCase());
+  const findSameNameMaterial = (name: string) => materials.find(m => normName(m.Ten_nvl) === normName(name));
+
+  const handleReceiptFile = (file: File | undefined) => {
+    if (!file) return;
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
+    if (!allowed.includes(file.type)) {
+      setReceiptError('Chứng từ phải là ảnh (JPG, PNG, WEBP, GIF) hoặc file PDF.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setReceiptError('File chứng từ vượt quá 5MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setReceiptFile({ name: file.name, data: reader.result as string });
+      setReceiptError('');
+    };
+    reader.readAsDataURL(file);
+  };
 
   // Auto-hide toast
   useEffect(() => {
@@ -71,7 +100,7 @@ export default function WarehouseView() {
     filtered = filtered.map(m => {
       let status: 'ok' | 'low' | 'out' | 'inactive' = 'ok';
       if (m.Trang_thai === 'Ngừng hoạt động') status = 'inactive';
-      else if (m.Ton_kho_hien_tai === 0) status = 'out';
+      else if (m.Ton_kho_hien_tai <= 0) status = 'out';
       else if (m.Ton_kho_hien_tai <= m.Ton_kho_toi_thieu) status = 'low';
       
       return { ...m, _status: status };
@@ -99,11 +128,15 @@ export default function WarehouseView() {
       newMaterialName: '',
       newMaterialUnit: '',
       quantity: '',
+      price: '',
       newMinStock: '',
       notes: '',
       searchQuery: '',
       isDropdownOpen: false
     }]);
+    setShipperName('');
+    setReceiptFile(null);
+    setReceiptError('');
     setIsModalOpen(true);
   };
 
@@ -119,6 +152,7 @@ export default function WarehouseView() {
       newMaterialName: '',
       newMaterialUnit: '',
       quantity: '',
+      price: '',
       newMinStock: '',
       notes: '',
       searchQuery: '',
@@ -216,32 +250,62 @@ export default function WarehouseView() {
   };
 
   const handleSubmitImport = async () => {
+    if (submitting) return;
     let isValid = true;
+    const usedIds = new Set<string>();
     const validatedRows = importRows.map(row => {
       const error: ImportRow['error'] = {};
-      
+      const mat = materials.find(m => m.Ma_nvl === row.materialId);
+
       if (!row.isNew && !row.materialId) {
         error.materialId = 'Vui lòng chọn nguyên liệu';
         isValid = false;
+      }
+      if (!row.isNew && row.materialId) {
+        if (usedIds.has(row.materialId)) {
+          error.materialId = 'Nguyên liệu này đã có ở dòng khác trong biên bản';
+          isValid = false;
+        }
+        usedIds.add(row.materialId);
       }
 
       if (row.isNew && (!row.newMaterialName || !row.newMaterialName.trim())) {
         error.newMaterialName = 'Vui lòng điền tên nguyên liệu';
         isValid = false;
+      } else if (row.isNew && row.newMaterialName) {
+        // Không tạo NVL trùng tên NVL đã có
+        const dup = findSameNameMaterial(row.newMaterialName);
+        if (dup) {
+          error.newMaterialName = `"${dup.Ten_nvl}" đã có trong kho (${dup.Ma_nvl}). Bấm "Chọn lại" và chọn nguyên liệu có sẵn.`;
+          isValid = false;
+        }
       }
 
       if (row.isNew && (!row.newMaterialUnit || !row.newMaterialUnit.trim())) {
         error.newMaterialUnit = 'Vui lòng điền ĐVT';
         isValid = false;
       }
-      
-      if (row.quantity === '' || row.quantity <= 0) {
-        error.quantity = 'Số lượng phải lớn hơn 0';
+
+      if (row.quantity === '' || !Number.isFinite(Number(row.quantity)) || Number(row.quantity) < 1) {
+        error.quantity = 'Số lượng nhập phải từ 1 trở lên';
+        isValid = false;
+      } else if (mat && mat.Ton_kho_toi_da > 0 && mat.Ton_kho_hien_tai + Number(row.quantity) > mat.Ton_kho_toi_da) {
+        const room = Math.max(0, Math.round((mat.Ton_kho_toi_da - mat.Ton_kho_hien_tai) * 1000) / 1000);
+        error.quantity = `Vượt mức tồn tối đa ${mat.Ton_kho_toi_da.toLocaleString('vi-VN')} ${mat.Don_vi_tinh} (chỉ nhập thêm được ${room.toLocaleString('vi-VN')})`;
         isValid = false;
       }
 
-      if (row.newMinStock !== '' && row.newMinStock < 0) {
+      if (row.price !== '' && (!Number.isFinite(Number(row.price)) || Number(row.price) < 0)) {
+        error.price = 'Đơn giá không được âm';
+        isValid = false;
+      }
+
+      if (row.newMinStock !== '' && Number(row.newMinStock) < 0) {
         error.newMinStock = 'Giá trị không được âm';
+        isValid = false;
+      } else if (row.newMinStock !== '' && mat && Number(row.newMinStock) >= mat.Ton_kho_toi_da) {
+        // BR05: kiểm tra TRƯỚC khi lưu, không cộng tồn khi định mức sai
+        error.newMinStock = `Ngưỡng tồn tối thiểu phải nhỏ hơn ngưỡng tồn tối đa! (BR05) – tối đa hiện là ${mat.Ton_kho_toi_da.toLocaleString('vi-VN')}`;
         isValid = false;
       }
 
@@ -250,51 +314,74 @@ export default function WarehouseView() {
 
     setImportRows(validatedRows);
 
-    if (isValid) {
-      // Process imports sequentially to avoid race conditions
+    if (!shipperName.trim()) {
+      setReceiptError('Vui lòng nhập tên người giao hàng.');
+      isValid = false;
+    } else if (!receiptFile) {
+      setReceiptError('Bắt buộc tải lên ảnh/PDF hóa đơn hoặc phiếu giao hàng trước khi xác nhận.');
+      isValid = false;
+    } else {
+      setReceiptError('');
+    }
+
+    if (!isValid) return;
+
+    setSubmitting(true);
+    try {
+      // 1. Tạo NVL mới (tồn 0) để có mã
+      const items: { materialId: string; quantity: number; price: number }[] = [];
       for (const row of validatedRows) {
         let finalMaterialId = row.materialId;
-
-        // If it's a new material, register it in the store first
         if (row.isNew && row.newMaterialName && row.newMaterialUnit) {
           const minStock = row.newMinStock !== '' ? Number(row.newMinStock) : 0;
-          
-          // Max stock must be larger than min stock for BR05
-          const maxStock = minStock > 0 ? minStock * 10 : 1000;
-
+          const maxStock = Math.max(minStock * 10, Number(row.quantity) * 2, 100);
           const createdMat = await addNewMaterial({
-            Ma_nvl: '', // backend will generate anyway
-            Ten_nvl: row.newMaterialName.trim(),
+            Ma_nvl: '',
+            Ten_nvl: row.newMaterialName.trim().replace(/\s+/g, ' '),
             Don_vi_tinh: row.newMaterialUnit.trim(),
             Ton_kho_hien_tai: 0,
             Ton_kho_toi_thieu: minStock,
             Ton_kho_toi_da: maxStock
           });
-
-          if (createdMat) {
-            finalMaterialId = createdMat.id; // Use backend-generated id
+          if (!createdMat) {
+            setReceiptError(`Không tạo được nguyên liệu "${row.newMaterialName.trim()}". Vui lòng kiểm tra lại.`);
+            return;
           }
+          finalMaterialId = createdMat.id;
         }
+        items.push({ materialId: finalMaterialId, quantity: Number(row.quantity), price: row.price === '' ? 0 : Number(row.price) });
+      }
 
-        if (finalMaterialId) {
-          // Adjust inventory (add new stock)
-          await adjustInventory(finalMaterialId, Number(row.quantity), row.notes || 'Nhập kho trực tiếp');
-          
-          // Update min stock if changed for existing material
-          if (!row.isNew) {
-            const mat = materials.find(m => m.Ma_nvl === finalMaterialId);
-            if (mat) {
-              const newMin = Number(row.newMinStock);
-              if (newMin >= 0 && newMin !== mat.Ton_kho_toi_thieu) {
-                await updateMaterial({ ...mat, Ton_kho_toi_thieu: newMin });
-              }
-            }
-          }
+      // 2. Cập nhật mức tối thiểu đã đổi (đã kiểm tra BR05 ở trên)
+      for (const row of validatedRows) {
+        if (row.isNew || row.newMinStock === '') continue;
+        const mat = materials.find(m => m.Ma_nvl === row.materialId);
+        if (mat && Number(row.newMinStock) !== mat.Ton_kho_toi_thieu) {
+          const ok = await updateMaterial({ ...mat, Ton_kho_toi_thieu: Number(row.newMinStock) });
+          if (!ok) return;
         }
+      }
+
+      // 3. Lập biên bản nhập kho: cộng tồn + lưu người giao, đơn giá, chứng từ
+      const noteText = validatedRows
+        .filter(r => r.notes.trim())
+        .map(r => `${r.isNew ? r.newMaterialName : materials.find(m => m.Ma_nvl === r.materialId)?.Ten_nvl}: ${r.notes.trim()}`)
+        .join('; ');
+      const result = await addImportReceipt({
+        shipper: shipperName.trim(),
+        note: noteText,
+        anhDonNhap: receiptFile!.data,
+        items
+      });
+      if (!result.success) {
+        setReceiptError(result.error || 'Lưu biên bản nhập kho thất bại.');
+        return;
       }
 
       setToastMessage('Nhập kho thành công');
       closeModal();
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -469,6 +556,35 @@ export default function WarehouseView() {
             {/* Modal Body */}
             <div className="p-6 overflow-y-auto flex-1 bg-[#FDFBF7] min-h-[320px]">
               <div className="space-y-4 pb-36">
+                {/* Thông tin biên bản */}
+                <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-4" id="import-receipt-info">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Người giao hàng *</label>
+                    <input
+                      type="text"
+                      placeholder="Tên người / đơn vị giao hàng"
+                      className="w-full px-3 py-2 bg-white border border-gray-200 focus:border-[#EE3124] rounded-xl text-sm font-semibold outline-none"
+                      value={shipperName}
+                      onChange={e => { setShipperName(e.target.value); setReceiptError(''); }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Ảnh / PDF hóa đơn, phiếu giao *</label>
+                    <label className="flex items-center gap-3 w-full px-3 py-2 bg-white border border-dashed border-gray-300 hover:border-[#EE3124] rounded-xl text-sm cursor-pointer">
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+                        className="hidden"
+                        onChange={e => { handleReceiptFile(e.target.files?.[0]); e.target.value = ''; }}
+                      />
+                      <span className={`truncate ${receiptFile ? 'text-green-700 font-semibold' : 'text-gray-400'}`}>
+                        {receiptFile ? `✓ ${receiptFile.name}` : 'Chọn ảnh hoặc PDF (tối đa 5MB)'}
+                      </span>
+                    </label>
+                  </div>
+                  {receiptError && <p className="md:col-span-2 text-xs text-red-600 font-semibold" id="import-receipt-error">{receiptError}</p>}
+                </div>
+
                 {importRows.map((row, index) => {
                   const selectedMat = materials.find(m => m.Ma_nvl === row.materialId);
                   const unit = row.isNew ? (row.newMaterialUnit || '') : (selectedMat ? selectedMat.Don_vi_tinh : '-');
@@ -482,7 +598,7 @@ export default function WarehouseView() {
                       
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                         
-                        <div className="md:col-span-4 relative">
+                        <div className="md:col-span-3 relative">
                           <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Nguyên liệu *</label>
                           {row.isNew ? (
                             <div className="relative">
@@ -562,13 +678,13 @@ export default function WarehouseView() {
                                     </div>
                                   )}
                                   
-                                  <div
-                                    onMouseDown={() => handleSelectNewMaterial(row.id, row.searchQuery)}
+                                  {row.searchQuery.trim() && !findSameNameMaterial(row.searchQuery) && <div
+                                    onMouseDown={() => handleSelectNewMaterial(row.id, row.searchQuery.trim())}
                                     className="px-4 py-2.5 text-xs font-bold text-[#EE3124] hover:bg-red-50 cursor-pointer flex items-center gap-1.5 transition-colors border-t border-gray-100"
                                   >
                                     <Plus size={14} />
-                                    <span>Tạo nguyên liệu mới "{row.searchQuery || '...'}"</span>
-                                  </div>
+                                    <span>Tạo nguyên liệu mới "{row.searchQuery}"</span>
+                                  </div>}
                                 </div>
                               )}
                             </div>
@@ -625,9 +741,26 @@ export default function WarehouseView() {
                             }}
                           />
                           {row.error?.newMinStock && <p className="text-xs text-red-500 mt-1.5 font-medium">{row.error.newMinStock}</p>}
+                          {selectedMat && <p className="text-[10px] text-gray-400 mt-1">Tối đa: {selectedMat.Ton_kho_toi_da.toLocaleString('vi-VN')} · Tồn: {selectedMat.Ton_kho_hien_tai.toLocaleString('vi-VN')}</p>}
                         </div>
 
                         <div className="md:col-span-2">
+                          <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Đơn giá (đ)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="0"
+                            className={`w-full px-3 py-2 bg-white border rounded-xl text-sm font-bold tabular-nums text-center outline-none ${row.error?.price ? 'border-red-500 focus:ring-1 focus:ring-red-500' : 'border-gray-200 focus:border-[#EE3124]'}`}
+                            value={row.price}
+                            onChange={(e) => handleRowChange(row.id, 'price', e.target.value === '' ? '' : Number(e.target.value))}
+                            onKeyDown={(e) => {
+                              if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault();
+                            }}
+                          />
+                          {row.error?.price && <p className="text-xs text-red-500 mt-1.5 font-medium">{row.error.price}</p>}
+                        </div>
+
+                        <div className="md:col-span-1">
                           <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">Ghi chú</label>
                           <input
                             type="text"
@@ -674,9 +807,10 @@ export default function WarehouseView() {
               </button>
               <button
                 onClick={handleSubmitImport}
-                className="px-8 py-2.5 bg-[#EE3124] hover:bg-[#D42A1E] text-white rounded-xl font-bold text-sm shadow-md transition-colors"
+                disabled={submitting}
+                className="px-8 py-2.5 bg-[#EE3124] hover:bg-[#D42A1E] disabled:opacity-60 text-white rounded-xl font-bold text-sm shadow-md transition-colors"
               >
-                Xác nhận
+                {submitting ? 'Đang lưu...' : 'Xác nhận'}
               </button>
             </div>
           </div>

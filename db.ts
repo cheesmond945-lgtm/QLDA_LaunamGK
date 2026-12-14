@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as crypto from 'crypto';
 import * as mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 
@@ -165,9 +166,9 @@ export interface DatabaseSchema {
 
 const DB_FILE = path.join(process.cwd(), 'database.json');
 
-// Simple hash simulation helper (SHA256 representation of '123456')
-export function hashPassword(password: string): string {
-  // Simple deterministic hashing for security simulation
+// Legacy 32-bit hash used by older data ("hash_xxxx"). Only kept so old accounts can still log in;
+// they are upgraded to scrypt on their next successful login.
+function legacyHash(password: string): string {
   let hash = 0;
   for (let i = 0; i < password.length; i++) {
     const char = password.charCodeAt(i);
@@ -175,6 +176,29 @@ export function hashPassword(password: string): string {
     hash |= 0;
   }
   return 'hash_' + Math.abs(hash).toString(16);
+}
+
+// Salted scrypt hash: "scrypt$<salt>$<key>" (fits the VARCHAR(100) column)
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('base64url');
+  const key = crypto.scryptSync(password, salt, 32).toString('base64url');
+  return `scrypt$${salt}$${key}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  if (!stored) return false;
+  if (stored.startsWith('scrypt$')) {
+    const [, salt, key] = stored.split('$');
+    if (!salt || !key) return false;
+    const expected = Buffer.from(key, 'base64url');
+    const actual = crypto.scryptSync(password, salt, expected.length);
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  }
+  return legacyHash(password) === stored;
+}
+
+export function isLegacyHash(stored: string): boolean {
+  return !stored.startsWith('scrypt$');
 }
 
 // Default Seed Data

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import {
   TableStatus,
   DishStatus,
@@ -50,6 +50,38 @@ export interface InventoryTransaction {
   referenceId: string;
   notes?: string;
 }
+
+// ================= AUTH TOKEN =================
+// Token đăng nhập nhân viên. "Ghi nhớ đăng nhập" -> lưu localStorage; không ghi nhớ -> chỉ giữ trong bộ nhớ
+// (tải lại trang là phải đăng nhập lại).
+const AUTH_STORAGE_KEY = 'giakhanh_auth';
+let authToken: string | null = null;
+let onUnauthorized: (() => void) | null = null;
+
+try {
+  const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+  if (raw) authToken = JSON.parse(raw).token || null;
+  // Phiên cũ lưu cả object nhân viên (có thể bị sửa vai trò bằng DevTools) -> bỏ
+  localStorage.removeItem('giakhanh_currentUser');
+} catch {}
+
+// Tự gắn token vào mọi request /api; server trả 401 thì đăng xuất ở trình duyệt
+const nativeFetch = window.fetch.bind(window);
+window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const isApi = url.startsWith('/api/') || url.includes(`${window.location.host}/api/`);
+  const tokenAtCall = authToken;
+  if (isApi && tokenAtCall) {
+    const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+    if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${tokenAtCall}`);
+    init = { ...init, headers };
+  }
+  const res = await nativeFetch(input, init);
+  if (isApi && res.status === 401 && tokenAtCall && tokenAtCall === authToken && !url.includes('/api/auth/login')) {
+    onUnauthorized?.();
+  }
+  return res;
+};
 
 export function playWarningSound() {
   try {
@@ -145,25 +177,30 @@ interface RestaurantContextType {
   toasts: ToastMessage[];
   addToast: (message: string, type?: 'success' | 'error' | 'info', duration?: number) => void;
   removeToast: (id: string) => void;
+  quickAccounts: { username: string; name: string; role: string }[];
+  backendReachable: boolean;
+  authChecking: boolean;
   // Backend Sync Actions
-  login: (username: string, pass: string) => Employee | null;
+  login: (username: string, pass: string, remember?: boolean) => Promise<{ success: boolean; user?: Employee; error?: string }>;
   logout: () => void;
   activateTable: (tableId: string) => void;
   deactivateTable: (tableId: string) => void;
   startTableSession: (tableId: string, phone: string, guestsCount?: number, existingCode?: string, customerName?: string) => Promise<string>;
-  placeCustomerOrder: (tableId: string, cartItems: { dishId: string; quantity: number; notes: string }[]) => Promise<string>;
+  setCustomerAuth: (auth: { tableId: string; phone: string } | null) => void;
+  verifyCustomer: (tableId: string, phone: string) => Promise<{ success: boolean; tableId?: string; shareCode?: string; error?: string }>;
+  placeCustomerOrder: (tableId: string, cartItems: { dishId: string; quantity: number; notes: string }[], phone?: string) => Promise<string>;
   updateOrderItemStatus: (detailId: string, newStatus: OrderItemStatus, opts?: { silent?: boolean }) => Promise<{ success: boolean; error?: string }>;
-  cancelOrderItem: (detailId: string, opts?: { reason?: string; markOutOfStock?: boolean }) => Promise<{ success: boolean; error?: string }>;
-  addEmployee: (emp: Omit<Employee, 'Ma_nhan_vien'>) => void;
-  updateEmployee: (emp: Employee) => void;
+  cancelOrderItem: (detailId: string, opts?: { reason?: string; markOutOfStock?: boolean; phone?: string }) => Promise<{ success: boolean; error?: string }>;
+  addEmployee: (emp: Omit<Employee, 'Ma_nhan_vien'> & { password?: string }) => Promise<{ success: boolean; error?: string }>;
+  updateEmployee: (emp: Employee & { password?: string }) => Promise<{ success: boolean; error?: string }>;
   deleteEmployee: (id: string) => void;
   addDish: (dish: Omit<Dish, 'Ma_mon'>) => Promise<boolean>;
-  updateDish: (dish: Dish) => Promise<boolean>;
+  updateDish: (dish: Dish, opts?: { silent?: boolean }) => Promise<boolean>;
   deleteDish: (id: string) => void;
-  updateRecipe: (dishId: string, newRecipe: RecipeItem[]) => void;
-  addCategory: (cat: Category) => void;
-  updateCategory: (cat: Category) => void;
-  deleteCategory: (id: string) => void;
+  updateRecipe: (dishId: string, newRecipe: RecipeItem[]) => Promise<boolean>;
+  addCategory: (cat: Category) => Promise<boolean>;
+  updateCategory: (cat: Category) => Promise<boolean>;
+  deleteCategory: (id: string) => Promise<boolean>;
   adjustInventory: (materialId: string, amount: number, reason: string) => Promise<{ success: boolean; error?: string }>;
   addNewMaterial: (material: RawMaterial) => Promise<any>;
   updateMaterial: (material: RawMaterial) => Promise<boolean>;
@@ -218,11 +255,16 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
 
   // Intercept global window alert to turn it into a toast message!
   useEffect(() => {
-    window.alert = (msg: string) => {
-      // Map common database check validations in alert to matching toast colors
-      if (msg.includes('thành công') || msg.includes('Kích hoạt') || msg.includes('Đặt bàn trước')) {
+    window.alert = (raw: any) => {
+      const msg = String(raw ?? '');
+      const lower = msg.toLowerCase();
+      // So khớp không phân biệt hoa thường; câu báo lỗi được ưu tiên trước câu thành công
+      const isFailure = /không thành công|thất bại/.test(lower);
+      const isSuccess = !isFailure && (lower.includes('thành công') || lower.startsWith('đã ') || lower.includes('kích hoạt') || lower.includes('đặt bàn trước'));
+      const isError = isFailure || /không|lỗi|từ chối|âm|tối thiểu|tối đa|chỉ có thể|hết món|ngừng phục vụ|thiếu|vui lòng|phải|trùng|đã tồn tại|\(br\d+\)/.test(lower);
+      if (isSuccess && !isFailure) {
         addToast(msg, 'success');
-      } else if (msg.includes('không') || msg.includes('lỗi') || msg.includes('bị từ chối') || msg.includes('Thất bại') || msg.includes('âm') || msg.includes('tối thiểu')) {
+      } else if (isError) {
         addToast(msg, 'error');
       } else {
         addToast(msg, 'info');
@@ -230,17 +272,65 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     };
   }, []);
 
+  // Giá trị mới nhất cho các callback chạy trong setInterval (tránh đọc currentUser cũ = null)
+  const currentUserRef = useRef<Employee | null>(null);
+  useEffect(() => { currentUserRef.current = currentUser; }, [currentUser]);
+
+  // Bàn + SĐT khách đã xác thực (trang /customer) để chỉ tải đơn của bàn đó
+  const customerAuthRef = useRef<{ tableId: string; phone: string } | null>(null);
+  const setCustomerAuth = (auth: { tableId: string; phone: string } | null) => {
+    customerAuthRef.current = auth;
+    refreshData();
+  };
+
+  const [quickAccounts, setQuickAccounts] = useState<{ username: string; name: string; role: string }[]>([]);
+  // Đang kiểm tra token đã lưu với server (tránh nháy màn đăng nhập khi F5)
+  const [authChecking, setAuthChecking] = useState<boolean>(() => !!authToken);
+  const [backendReachable, setBackendReachable] = useState(true);
+
   // Fetch all databases from Express Backend
   const refreshData = () => {
-    fetch('/api/tables').then(res => res.json()).then(data => setTables(data.map(mapTableToFrontend))).catch(e => console.error('Fetch tables error', e));
-    fetch('/api/customers').then(res => res.json()).then(data => setCustomers(data.map(mapCustomerToFrontend))).catch(e => {});
+    const isStaff = !!authToken;
+    fetch('/api/tables').then(res => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }).then(data => {
+      setBackendReachable(true);
+      setTables(data.map(mapTableToFrontend));
+    }).catch(e => {
+      setBackendReachable(false);
+      console.error('Fetch tables error', e);
+    });
+    if (!isStaff) {
+      fetch('/api/auth/quick-accounts').then(res => res.ok ? res.json() : []).then(setQuickAccounts).catch(() => setQuickAccounts([]));
+    }
+    if (isStaff) fetch('/api/customers').then(res => res.json()).then(data => setCustomers(data.map(mapCustomerToFrontend))).catch(e => {});
     fetch('/api/categories').then(res => res.json()).then(data => setCategories(data.map(mapCategoryToFrontend))).catch(e => {});
     fetch('/api/dishes').then(res => res.json()).then(data => setDishes(data.map(mapDishToFrontend))).catch(e => {});
     fetch('/api/recipes').then(res => res.json()).then(data => setRecipes(data.map(mapRecipeToFrontend))).catch(e => {});
     fetch('/api/sessions').then(res => res.json()).then(data => setSessions(data.map(mapSessionToFrontend))).catch(e => {});
-    fetch('/api/orders').then(res => res.json()).then(data => setOrders(data.map(mapOrderToFrontend))).catch(e => {});
-    
-    fetch('/api/order-details').then(res => res.json()).then(data => {
+
+    // Trang khách: chỉ lấy đơn của bàn đã xác thực SĐT
+    if (!isStaff) {
+      const guest = customerAuthRef.current;
+      if (guest) {
+        fetch('/api/customer/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(guest)
+        }).then(res => res.json()).then(data => {
+          if (!data.success) { setOrders([]); setOrderDetails([]); return; }
+          setOrders(data.orders.map(mapOrderToFrontend));
+          setOrderDetails(data.details.map(mapOrderDetailToFrontend));
+        }).catch(e => {});
+      } else {
+        setOrders([]);
+        setOrderDetails([]);
+      }
+    }
+    if (isStaff) fetch('/api/orders').then(res => res.json()).then(data => setOrders(data.map(mapOrderToFrontend))).catch(e => {});
+
+    if (isStaff) fetch('/api/order-details').then(res => res.json()).then(data => {
       const parsed = data.map(mapOrderDetailToFrontend);
       setOrderDetails(prev => {
         if (prev.length > 0) {
@@ -253,8 +343,9 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
             !prev.some((p: any) => p.Ma_detail_id === item.Ma_detail_id && p.Trang_thai_mon === OrderItemStatus.DA_HOAN_THANH)
           );
 
-          const isKitchenUser = currentUser?.Vai_tro === UserRole.BEP || currentUser?.Vai_tro === UserRole.QUAN_LY;
-          const isWaiterUser = currentUser?.Vai_tro === UserRole.PHUC_VU || currentUser?.Vai_tro === UserRole.QUAN_LY;
+          const user = currentUserRef.current;
+          const isKitchenUser = user?.Vai_tro === UserRole.BEP || user?.Vai_tro === UserRole.QUAN_LY;
+          const isWaiterUser = user?.Vai_tro === UserRole.PHUC_VU || user?.Vai_tro === UserRole.QUAN_LY;
 
           if (hasNewPending && isKitchenUser) {
             playNotificationSound('new_order');
@@ -268,29 +359,33 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     }).catch(e => {});
 
     fetch('/api/materials').then(res => res.json()).then(data => setMaterials(data.map(mapMaterialToFrontend))).catch(e => {});
-    fetch('/api/import-receipts').then(res => res.json()).then(data => setImportReceipts(data.map(mapImportReceiptToFrontend))).catch(e => {});
+    // Các dữ liệu dưới đây chỉ dành cho nhân viên đã đăng nhập
+    if (!isStaff) return;
+    const role = currentUserRef.current?.Vai_tro;
+    if (role === UserRole.QUAN_LY || role === UserRole.KHO) {
+      fetch('/api/import-receipts').then(res => res.json()).then(data => setImportReceipts(data.map(mapImportReceiptToFrontend))).catch(e => {});
+    }
     fetch('/api/employees').then(res => res.json()).then(data => setEmployees(data.map(mapEmployeeToFrontend))).catch(e => {});
     fetch('/api/reservations').then(res => res.json()).then(data => setReservations(data.map(mapReservationToFrontend))).catch(e => {});
     fetch('/api/logs').then(res => res.json()).then(data => {
-      const parsed = data.map(mapLogToFrontend);
+      const parsed: SystemLog[] = data.map(mapLogToFrontend);
       setLogs(prev => {
         if (prev.length > 0 && parsed.length > 0) {
-          const latestLog = parsed[0];
-          const hasNewWarning = latestLog.Hanh_dong === 'YÊU CẦU CẢNH BÁO KHẨN CẤP' && 
-            !prev.some((p: any) => p.id === latestLog.id);
-          
-          if (hasNewWarning) {
-            const isManagerOrWarehouse = currentUser?.Vai_tro === UserRole.QUAN_LY || currentUser?.Vai_tro === UserRole.KHO;
-            if (isManagerOrWarehouse) {
-              addToast(`[CẢNH BÁO BẾP]: ${latestLog.Du_lieu_thay_doi}`, 'error', 10000);
-              playWarningSound();
-            }
+          // Mọi cảnh báo khẩn cấp mới (so theo Ma_log) kể từ lần tải trước
+          const newWarnings = parsed.filter(l =>
+            l.Hanh_dong === 'YÊU CẦU CẢNH BÁO KHẨN CẤP' && !prev.some(p => p.Ma_log === l.Ma_log)
+          );
+          const user = currentUserRef.current;
+          const isManagerOrWarehouse = user?.Vai_tro === UserRole.QUAN_LY || user?.Vai_tro === UserRole.KHO;
+          if (newWarnings.length > 0 && isManagerOrWarehouse) {
+            newWarnings.forEach(w => addToast(`[CẢNH BÁO BẾP]: ${w.Du_lieu_thay_doi}`, 'error', 10000));
+            playWarningSound();
           }
         }
         return parsed;
       });
     }).catch(e => {});
-    
+
     fetch('/api/inventory-transactions').then(res => res.json()).then(data => {
       const mapped = data.map((tx: any) => ({
         id: tx.id,
@@ -305,87 +400,104 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     }).catch(e => {});
   };
 
+  // Xóa phiên đăng nhập ở trình duyệt (dùng cho đăng xuất, token hết hạn, tài khoản bị khóa)
+  const clearLocalSession = () => {
+    authToken = null;
+    try { localStorage.removeItem(AUTH_STORAGE_KEY); } catch {}
+    currentUserRef.current = null;
+    setCurrentUser(null);
+    setEmployees([]);
+    setLogs([]);
+    setImportReceipts([]);
+    setReservations([]);
+    setCustomers([]);
+  };
+
+  // Đồng bộ tài khoản hiện tại theo server: vai trò bị đổi / tài khoản bị khóa có hiệu lực ngay
+  const syncCurrentUser = (): Promise<void> => {
+    if (!authToken) return Promise.resolve();
+    return fetch('/api/auth/me').then(res => res.ok ? res.json() : null).then(data => {
+      if (!data?.success) return;
+      const emp = mapEmployeeToFrontend(data.user);
+      const prev = currentUserRef.current;
+      if (prev && prev.Vai_tro !== emp.Vai_tro) {
+        addToast(`Vai trò tài khoản của bạn đã được đổi thành "${emp.Vai_tro}".`, 'info', 6000);
+      }
+      currentUserRef.current = emp;
+      setCurrentUser(emp);
+      setCurrentRole(emp.Vai_tro);
+    }).catch(() => {});
+  };
+
   // Load configuration on Startup
   useEffect(() => {
+    onUnauthorized = () => {
+      const hadUser = !!currentUserRef.current;
+      clearLocalSession();
+      if (hadUser) addToast('Phiên đăng nhập đã hết hạn hoặc tài khoản đã bị khóa/thay đổi. Vui lòng đăng nhập lại.', 'error', 6000);
+    };
+
+    syncCurrentUser().finally(() => setAuthChecking(false));
     refreshData();
-    
+
+    let tick = 0;
     const interval = setInterval(() => {
       refreshData();
+      if (++tick % 3 === 0) syncCurrentUser();
     }, 3000);
-    
-    // Check localStorage for active staff session
-    const storedUser = localStorage.getItem('giakhanh_currentUser');
-    if (storedUser) {
-      try {
-        const user = JSON.parse(storedUser);
-        setCurrentUser(user);
-        setCurrentRole(user.Vai_tro);
-      } catch (e) {}
-    }
 
-    return () => clearInterval(interval);
+    return () => { clearInterval(interval); onUnauthorized = null; };
   }, []);
 
   const logSystemAction = (action: string, changeDetails: string) => {
     fetch('/api/logs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        employeeId: currentUser?.Ma_nhan_vien || 'bep',
-        employeeName: currentUser?.Ho_ten || 'Nhà bếp',
-        action,
-        changedData: changeDetails
-      })
+      body: JSON.stringify({ action, changedData: changeDetails })
     }).then(() => refreshData());
   };
 
   // --- ACTIONS WITH BACKEND INTEGRATION ---
 
-  const login = (username: string, pass: string): Employee | null => {
-    // Synchronous login facade with async hit
-    // Since login view is synchronous, we will query via xhr/fetch synchronously if possible, or handle via mock comparison while POST resolves in background
-    const matched = employees.find(
-      e => e.Ten_dang_nhap.toLowerCase() === username.toLowerCase()
-    );
-
-    if (matched) {
-      // Hit login API
-      fetch('/api/auth/login', {
+  const login = async (username: string, pass: string, remember = true): Promise<{ success: boolean; user?: Employee; error?: string }> => {
+    let res: Response;
+    try {
+      res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password: pass })
-      }).then(res => res.json()).then(data => {
-        if (data.success) {
-          const emp = mapEmployeeToFrontend(data.user);
-          setCurrentUser(emp);
-          setCurrentRole(emp.Vai_tro);
-          localStorage.setItem('giakhanh_currentUser', JSON.stringify(emp));
-          addToast(`Chào mừng ${emp.Ho_ten} (${emp.Vai_tro}) đã quay lại!`, 'success');
-          refreshData();
-        } else {
-          addToast(data.error || 'Mật khẩu đăng nhập sai.', 'error');
-        }
-      }).catch(e => {
-        addToast('Không thể kết nối đến máy chủ Backend.', 'error');
+        body: JSON.stringify({ username: username.trim(), password: pass })
       });
-      return matched; // Return the user object so UI doesn't block
+    } catch {
+      return { success: false, error: 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra server (npm run server) rồi thử lại.' };
     }
-    return null;
+    let data: any = null;
+    try { data = await res.json(); } catch {}
+    if (!data) {
+      return { success: false, error: 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra server (npm run server) rồi thử lại.' };
+    }
+    if (!data.success) {
+      return { success: false, error: data.error || 'Thông tin đăng nhập không chính xác.' };
+    }
+    const emp = mapEmployeeToFrontend(data.user);
+    authToken = data.token;
+    try {
+      if (remember) localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ token: data.token }));
+      else localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {}
+    currentUserRef.current = emp;
+    setCurrentUser(emp);
+    setCurrentRole(emp.Vai_tro);
+    addToast(`Chào mừng ${emp.Ho_ten} (${emp.Vai_tro}) đã quay lại!`, 'success');
+    refreshData();
+    return { success: true, user: emp };
   };
 
   const logout = () => {
-    if (currentUser) {
-      fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: currentUser.Ma_nhan_vien, name: currentUser.Ho_ten })
-      }).then(() => {
-        setCurrentUser(null);
-        localStorage.removeItem('giakhanh_currentUser');
-        addToast('Đăng xuất tài khoản thành công.', 'info');
-        refreshData();
-      });
-    }
+    if (!currentUser) return;
+    // Gửi log đăng xuất nhưng không chờ server: mất kết nối vẫn đăng xuất được ở trình duyệt
+    fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+    clearLocalSession();
+    addToast('Đăng xuất tài khoản thành công.', 'info');
   };
 
   const activateTable = (tableId: string) => {
@@ -429,11 +541,26 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     throw new Error(data.error || 'Không thể tạo phiên ăn lẩu.');
   };
 
-  const placeCustomerOrder = async (tableId: string, cartItems: { dishId: string; quantity: number; notes: string }[]): Promise<string> => {
+  const verifyCustomer = async (tableId: string, phone: string): Promise<{ success: boolean; tableId?: string; shareCode?: string; error?: string }> => {
+    try {
+      const res = await fetch('/api/customer/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tableId, phone })
+      });
+      const data = await res.json();
+      if (data.success) return { success: true, tableId: data.tableId, shareCode: data.shareCode };
+      return { success: false, error: data.error || 'Không xác thực được bàn ăn.' };
+    } catch {
+      return { success: false, error: 'Không thể kết nối đến máy chủ. Vui lòng thử lại.' };
+    }
+  };
+
+  const placeCustomerOrder = async (tableId: string, cartItems: { dishId: string; quantity: number; notes: string }[], phone?: string): Promise<string> => {
     const res = await fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tableId, cartItems })
+      body: JSON.stringify({ tableId, cartItems, phone })
     });
     const data = await res.json();
     if (data.success) {
@@ -465,7 +592,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   
   const cancelOrderItem = async (
     detailId: string,
-    opts?: { reason?: string; markOutOfStock?: boolean }
+    opts?: { reason?: string; markOutOfStock?: boolean; phone?: string }
   ): Promise<{ success: boolean; error?: string }> => {
     const byStaff = !!opts?.reason;
     try {
@@ -473,10 +600,9 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          operatorId: byStaff ? currentUser?.Ma_nhan_vien : 'guest',
-          operatorName: byStaff ? currentUser?.Ho_ten : 'Khách hàng',
           reason: opts?.reason,
           markOutOfStock: opts?.markOutOfStock,
+          phone: opts?.phone,
         })
       });
       const data = await res.json();
@@ -491,56 +617,60 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     }
   };
 
-  const addEmployee = (emp: Omit<Employee, 'Ma_nhan_vien'>) => {
-    fetch('/api/employees', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: emp.Ten_dang_nhap,
-        password: '123456', // default pass
-        role: emp.Vai_tro,
-        name: emp.Ho_ten,
-        phone: emp.SOT,
-        operatorId: currentUser?.Ma_nhan_vien,
-        operatorName: currentUser?.Ho_ten
-      })
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
-        addToast(`Đã thêm nhân viên ${emp.Ho_ten} mới.`, 'success');
-        refreshData();
-      }
-    });
+  // Gửi request JSON và trả về { success, error, data } (không ném lỗi)
+  const sendJson = async (url: string, method: string, body?: any): Promise<{ success: boolean; error?: string; data?: any }> => {
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.success) return { success: true, data };
+      return { success: false, error: data?.error || `Thao tác thất bại (mã lỗi ${res.status}).`, data };
+    } catch {
+      return { success: false, error: 'Không thể kết nối đến máy chủ.' };
+    }
   };
 
-  const updateEmployee = (emp: Employee) => {
-    fetch(`/api/employees/${emp.Ma_nhan_vien}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        role: emp.Vai_tro,
-        name: emp.Ho_ten,
-        phone: emp.SOT,
-        status: emp.Trang_thai_tai_khoan,
-        operatorId: currentUser?.Ma_nhan_vien,
-        operatorName: currentUser?.Ho_ten
-      })
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
-        addToast(`Đã cập nhật hồ sơ tài khoản nhân viên ${emp.Ho_ten}.`, 'success');
-        refreshData();
-      }
+  const addEmployee = async (emp: Omit<Employee, 'Ma_nhan_vien'> & { password?: string }) => {
+    const result = await sendJson('/api/employees', 'POST', {
+      username: emp.Ten_dang_nhap,
+      password: emp.password,
+      role: emp.Vai_tro,
+      name: emp.Ho_ten,
+      phone: emp.SOT,
+      status: emp.Trang_thai_tai_khoan
     });
+    if (result.success) {
+      addToast(`Đã thêm nhân viên ${emp.Ho_ten.trim()} mới.`, 'success');
+      refreshData();
+    }
+    return result;
+  };
+
+  const updateEmployee = async (emp: Employee & { password?: string }) => {
+    const result = await sendJson(`/api/employees/${emp.Ma_nhan_vien}`, 'PUT', {
+      role: emp.Vai_tro,
+      name: emp.Ho_ten,
+      phone: emp.SOT,
+      status: emp.Trang_thai_tai_khoan,
+      password: emp.password || undefined
+    });
+    if (result.success) {
+      addToast(`Đã cập nhật hồ sơ tài khoản nhân viên ${emp.Ho_ten.trim()}.`, 'success');
+      refreshData();
+    }
+    return result;
   };
 
   const deleteEmployee = (id: string) => {
-    fetch(`/api/employees/${id}`, {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operatorId: currentUser?.Ma_nhan_vien, operatorName: currentUser?.Ho_ten })
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
+    sendJson(`/api/employees/${id}`, 'DELETE').then(result => {
+      if (result.success) {
         addToast(`Đã khóa tài khoản của nhân viên ${id}.`, 'info');
         refreshData();
+      } else {
+        addToast(result.error || 'Không thể khóa tài khoản.', 'error');
       }
     });
   };
@@ -562,7 +692,8 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     });
     const data = await res.json();
     if (data.success) {
-      addToast(`Đã thêm món ${dish.Ten_mon} vào thực đơn.`, 'success');
+      addToast(`Đã thêm món ${dish.Ten_mon.trim()} vào thực đơn.`, 'success');
+      if (data.notice) addToast(data.notice, 'info', 7000);
       refreshData();
       return true;
     }
@@ -570,7 +701,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     return false;
   };
 
-  const updateDish = async (dish: Dish): Promise<boolean> => {
+  const updateDish = async (dish: Dish, opts?: { silent?: boolean }): Promise<boolean> => {
     const res = await fetch(`/api/dishes/${dish.Ma_mon}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -587,7 +718,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     });
     const data = await res.json();
     if (data.success) {
-      addToast(`Đã cập nhật món ăn "${dish.Ten_mon}".`, 'success');
+      if (!opts?.silent) addToast(`Đã cập nhật món ăn "${dish.Ten_mon.trim()}".`, 'success');
       refreshData();
       return true;
     }
@@ -596,83 +727,76 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   };
 
   const deleteDish = (id: string) => {
-    fetch(`/api/dishes/${id}`, {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operatorId: currentUser?.Ma_nhan_vien, operatorName: currentUser?.Ho_ten })
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
-        addToast(`Ngừng phục vụ món ăn ${id} thành công.`, 'info');
+    const name = dishes.find(d => d.Ma_mon === id)?.Ten_mon || id;
+    sendJson(`/api/dishes/${id}`, 'DELETE').then(result => {
+      if (result.success) {
+        addToast(`Đã ngừng phục vụ món "${name}".`, 'success');
         refreshData();
+      } else {
+        addToast(result.error || 'Không thể ngừng phục vụ món ăn.', 'error');
       }
     });
   };
 
-  const updateRecipe = (dishId: string, newRecipe: RecipeItem[]) => {
+  const updateRecipe = async (dishId: string, newRecipe: RecipeItem[]): Promise<boolean> => {
     const items = newRecipe.map(r => ({
       dish_id: r.Ma_mon,
       material_id: r.Ma_nvl,
       quantity: r.So_luong_dinh_luong,
       unit: r.Don_vi_tinh
     }));
-
-    fetch(`/api/recipes/${dishId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipeItems: items, operatorId: currentUser?.Ma_nhan_vien, operatorName: currentUser?.Ho_ten })
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
-        addToast('Cập nhật định lượng công thức món ăn thành công.', 'success');
-        refreshData();
-      }
-    });
+    const result = await sendJson(`/api/recipes/${dishId}`, 'PUT', { recipeItems: items });
+    if (result.success) {
+      addToast('Cập nhật định lượng công thức món ăn thành công.', 'success');
+      refreshData();
+      return true;
+    }
+    addToast(result.error || 'Cập nhật định lượng thất bại.', 'error');
+    return false;
   };
 
-  const addCategory = (cat: Category) => {
-    fetch('/api/categories', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: cat.Ten_danh_muc,
-        sort_order: cat.Thu_tu_hien_thi,
-        status: cat.Trang_thai,
-        operatorId: currentUser?.Ma_nhan_vien,
-        operatorName: currentUser?.Ho_ten
-      })
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
-        addToast(`Đã tạo danh mục thực đơn "${cat.Ten_danh_muc}".`, 'success');
-        refreshData();
-      }
+  const addCategory = async (cat: Category): Promise<boolean> => {
+    const result = await sendJson('/api/categories', 'POST', {
+      name: cat.Ten_danh_muc,
+      sort_order: cat.Thu_tu_hien_thi,
+      status: cat.Trang_thai
     });
+    if (result.success) {
+      addToast(`Đã tạo danh mục thực đơn "${cat.Ten_danh_muc.trim()}".`, 'success');
+      if (result.data?.notice) addToast(result.data.notice, 'info', 7000);
+      refreshData();
+      return true;
+    }
+    addToast(result.error || 'Không thể tạo danh mục.', 'error');
+    return false;
   };
 
-  const updateCategory = (cat: Category) => {
-    fetch(`/api/categories/${cat.Ma_danh_muc}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: cat.Ten_danh_muc,
-        sort_order: cat.Thu_tu_hien_thi,
-        status: cat.Trang_thai,
-        operatorId: currentUser?.Ma_nhan_vien,
-        operatorName: currentUser?.Ho_ten
-      })
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
-        refreshData();
-      }
+  const updateCategory = async (cat: Category): Promise<boolean> => {
+    const result = await sendJson(`/api/categories/${cat.Ma_danh_muc}`, 'PUT', {
+      name: cat.Ten_danh_muc,
+      sort_order: cat.Thu_tu_hien_thi,
+      status: cat.Trang_thai
     });
+    if (result.success) {
+      addToast(`Đã cập nhật danh mục "${cat.Ten_danh_muc.trim()}".`, 'success');
+      if (result.data?.notice) addToast(result.data.notice, 'info', 7000);
+      refreshData();
+      return true;
+    }
+    addToast(result.error || 'Không thể cập nhật danh mục.', 'error');
+    return false;
   };
 
-  const deleteCategory = (id: string) => {
-    fetch(`/api/categories/${id}`, {
-      method: 'DELETE'
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
-        refreshData();
-      }
-    });
+  const deleteCategory = async (id: string): Promise<boolean> => {
+    const name = categories.find(c => c.Ma_danh_muc === id)?.Ten_danh_muc || id;
+    const result = await sendJson(`/api/categories/${id}`, 'DELETE');
+    if (result.success) {
+      addToast(`Đã xóa danh mục "${name}".`, 'success');
+      refreshData();
+      return true;
+    }
+    addToast(result.error || 'Không thể xóa danh mục.', 'error');
+    return false;
   };
 
   const adjustInventory = async (materialId: string, amount: number, reason: string): Promise<{ success: boolean; error?: string }> => {
@@ -710,6 +834,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       refreshData();
       return data.material;
     }
+    addToast(data.error || 'Không thể thêm nguyên liệu.', 'error');
     return null;
   };
 
@@ -773,7 +898,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       body: JSON.stringify({ operatorId: currentUser?.Ma_nhan_vien, operatorName: currentUser?.Ho_ten })
     }).then(res => res.json()).then(data => {
       if (data.success) {
-        addToast('Thanh toán thành công! Bàn chuyển về trạng thái Trống.', 'success');
+        addToast('Thanh toán thành công! Bàn chuyển sang trạng thái Đang dọn.', 'success');
         refreshData();
       }
     });
@@ -863,12 +988,17 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         toasts,
         addToast,
         removeToast,
+        quickAccounts,
+        backendReachable,
+        authChecking,
         // Sync API actions
         login,
         logout,
         activateTable,
         deactivateTable,
         startTableSession,
+        verifyCustomer,
+        setCustomerAuth,
         placeCustomerOrder,
         updateOrderItemStatus,
         cancelOrderItem,

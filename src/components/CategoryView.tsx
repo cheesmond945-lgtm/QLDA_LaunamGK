@@ -23,7 +23,7 @@ export default function CategoryView() {
   const openAddModal = () => {
     setEditingCat(null);
     setName('');
-    setOrder(categories.length + 1);
+    setOrder(categories.reduce((m, c) => Math.max(m, c.Thu_tu_hien_thi), 0) + 1);
     setStatus('Hiển thị');
     setIsModalOpen(true);
   };
@@ -36,30 +36,37 @@ export default function CategoryView() {
     setIsModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name) {
-      alert('Tên danh mục không được bỏ trống.');
+    const trimmed = name.trim().replace(/\s+/g, ' ');
+    if (!trimmed) {
+      alert('Tên danh mục không hợp lệ (không được để trống hoặc chỉ gồm khoảng trắng).');
+      return;
+    }
+    const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (categories.some(c => c.Ma_danh_muc !== editingCat?.Ma_danh_muc && norm(c.Ten_danh_muc) === norm(trimmed))) {
+      alert(`Tên danh mục "${trimmed}" đã tồn tại.`);
+      return;
+    }
+    if (!Number.isInteger(Number(order)) || Number(order) < 1) {
+      alert('Thứ tự hiển thị phải là số nguyên lớn hơn 0.');
       return;
     }
 
-    if (editingCat) {
-      updateCategory({
-        ...editingCat,
-        Ten_danh_muc: name,
-        Thu_tu_hien_thi: Number(order),
-        Trang_thai: status,
-      });
-    } else {
-      const id = `dm0${categories.length + 1}`;
-      addCategory({
-        Ma_danh_muc: id,
-        Ten_danh_muc: name,
-        Thu_tu_hien_thi: Number(order),
-        Trang_thai: status,
-      });
-    }
-    setIsModalOpen(false);
+    const ok = editingCat
+      ? await updateCategory({
+          ...editingCat,
+          Ten_danh_muc: trimmed,
+          Thu_tu_hien_thi: Number(order),
+          Trang_thai: status,
+        })
+      : await addCategory({
+          Ma_danh_muc: '',
+          Ten_danh_muc: trimmed,
+          Thu_tu_hien_thi: Number(order),
+          Trang_thai: status,
+        });
+    if (ok) setIsModalOpen(false);
   };
 
   return (
@@ -134,12 +141,17 @@ export default function CategoryView() {
                           
                           <button
                             onClick={() => {
-                              if (confirm('Xác nhận xóa danh mục này? Hướng này không làm mất món trong danh mục.')) {
+                              if (dishCount > 0) {
+                                alert(`Không thể xóa danh mục "${cat.Ten_danh_muc}" vì còn ${dishCount} món. Hãy chuyển món sang danh mục khác hoặc chọn "Tạm ẩn".`);
+                                return;
+                              }
+                              if (confirm(`Xác nhận xóa danh mục "${cat.Ten_danh_muc}"?`)) {
                                 deleteCategory(cat.Ma_danh_muc);
                               }
                             }}
-                            className="p-1 px-1.5 rounded text-red-700 hover:bg-red-50 border border-red-100 transition"
-                            title="Xóa danh mục"
+                            disabled={dishCount > 0}
+                            className="p-1 px-1.5 rounded text-red-700 hover:bg-red-50 border border-red-100 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                            title={dishCount > 0 ? 'Danh mục còn món, không thể xóa (có thể chọn Tạm ẩn)' : 'Xóa danh mục'}
                           >
                             <Trash2 size={12} />
                           </button>

@@ -1,4 +1,4 @@
-import { db, hashPassword } from './db';
+import { db, hashPassword, verifyPassword } from './db';
 
 async function runTests() {
   console.log('=== STARTING BUSINESS RULES AND FLOW VERIFICATION ===');
@@ -37,7 +37,9 @@ async function runTests() {
     const rawPass = '123456';
     const hash1 = hashPassword(rawPass);
     const hash2 = hashPassword(rawPass);
-    assert(hash1 === hash2, 'Mã hóa mật khẩu băm SHA-256 đồng nhất');
+    assert(hash1 !== hash2, 'Mỗi lần băm dùng salt ngẫu nhiên (scrypt) nên chuỗi băm khác nhau');
+    assert(verifyPassword(rawPass, hash1) && verifyPassword(rawPass, hash2), 'Kiểm tra đúng mật khẩu với chuỗi băm đã lưu');
+    assert(!verifyPassword('sai_mat_khau', hash1), 'Mật khẩu sai bị từ chối');
     assert(hash1 !== rawPass, 'Mật khẩu đã được mã hóa không lộ thông tin gốc');
   } catch (e) {
     assert(false, `Lỗi băm mật khẩu: ${e}`);

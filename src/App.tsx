@@ -42,7 +42,7 @@ import {
 } from 'lucide-react';
 
 export default function App() {
-  const { currentUser, logout, logSystemAction, toasts, removeToast, materials } = useRestaurantStore();
+  const { currentUser, logout, toasts, removeToast, materials, authChecking } = useRestaurantStore();
   
   // Check if we are in customer view mode
   const isCustomerMode = 
@@ -90,9 +90,19 @@ export default function App() {
     setPrevWarningCount(warningMaterials.length);
   }, [warningMaterials.length, currentUser]);
 
+  // Đang kiểm tra phiên đăng nhập đã lưu với server
+  if (!currentUser && authChecking) {
+    return <div className="min-h-screen bg-[#FAF9F6]" />;
+  }
+
   // If there is no user logged in, render the login screen (Screen 01)
   if (!currentUser) {
-    return <LoginView />;
+    return (
+      <>
+        <LoginView />
+        {toasts && removeToast && <ToastContainer toasts={toasts} onRemove={removeToast} />}
+      </>
+    );
   }
 
   // Handle auto route checks based on staff role access gates (BR12)
@@ -134,7 +144,7 @@ export default function App() {
   };
 
   const visibleTabs = allTabs.filter(tab => tab.visible);
-  const userInitial = (currentUser.Ten_nhan_vien || '?').trim().split(/\s+/).pop()?.charAt(0).toUpperCase() || '?';
+  const userInitial = (currentUser.Ho_ten || '?').trim().split(/\s+/).pop()?.charAt(0).toUpperCase() || '?';
   const hasSidebar = visibleTabs.length > 1;
   const canSeeWarnings = (currentUser.Vai_tro === UserRole.QUAN_LY || currentUser.Vai_tro === UserRole.KHO) && hasWarnings;
 
@@ -183,13 +193,13 @@ export default function App() {
   );
 
   const userChip = (compact: boolean) => (
-    <div className={`flex items-center gap-2.5 min-w-0 ${compact ? 'justify-center' : ''}`} title={`${currentUser.Ten_nhan_vien} — ${currentUser.Vai_tro}`}>
+    <div className={`flex items-center gap-2.5 min-w-0 ${compact ? 'justify-center' : ''}`} title={`${currentUser.Ho_ten} — ${currentUser.Vai_tro}`}>
       <span className="w-9 h-9 shrink-0 rounded-full bg-[#F6EEDD] border border-brand-gold/50 text-[#8A6420] font-heading text-sm font-semibold flex items-center justify-center">
         {userInitial}
       </span>
       {!compact && (
         <div className="leading-tight min-w-0">
-          <p className="text-[13px] font-medium text-gray-900 truncate">{currentUser.Ten_nhan_vien}</p>
+          <p className="text-[13px] font-medium text-gray-900 truncate">{currentUser.Ho_ten}</p>
           <p className="text-[11px] text-gray-500 truncate">{currentUser.Vai_tro}</p>
         </div>
       )}

@@ -5,31 +5,34 @@
 
 import React, { useState } from 'react';
 import { useRestaurantStore } from '../data/store';
-import { LogIn, ShieldAlert, CheckCircle } from 'lucide-react';
+import { LogIn, ShieldAlert, Info } from 'lucide-react';
 import GiaKhanhLogo from './GiaKhanhLogo';
 
 export default function LoginView() {
-  const { login, employees, setCurrentRole } = useRestaurantStore();
+  const { login, quickAccounts, backendReachable } = useRestaurantStore();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('123456');
+  const [remember, setRemember] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
+  const [showForgot, setShowForgot] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    setSuccessMsg('');
 
-    if (!username || !password) {
+    // Chuỗi toàn khoảng trắng được coi là bỏ trống
+    if (!username.trim() || !password.trim()) {
       setErrorMsg('Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.');
       return;
     }
 
-    const emp = login(username, password);
-    if (emp) {
-      setSuccessMsg(`Đăng nhập thành công! Chào mừng ${emp.Ho_ten} (${emp.Vai_tro})`);
-    } else {
-      setErrorMsg('Sai tên đăng nhập hoặc mật khẩu, hoặc tài khoản đã bị vô hiệu hóa.');
+    setSubmitting(true);
+    const result = await login(username.trim(), password, remember);
+    setSubmitting(false);
+    // Thành công thì App chuyển sang màn chính (kèm toast chào mừng); thất bại chỉ hiện khung lỗi đỏ
+    if (!result.success) {
+      setErrorMsg(result.error || 'Thông tin đăng nhập không chính xác.');
     }
   };
 
@@ -78,10 +81,20 @@ export default function LoginView() {
             </div>
           )}
 
-          {successMsg && (
-            <div className="mb-6 p-4 bg-green-50 border-l-4 border-green-600 text-green-800 text-sm flex items-start space-x-2 rounded-r-lg" id="login-success">
-              <CheckCircle size={18} className="shrink-0 mt-0.5" />
-              <span>{successMsg}</span>
+          {!errorMsg && !backendReachable && (
+            <div className="mb-6 p-4 bg-amber-50 border-l-4 border-amber-500 text-amber-900 text-sm flex items-start space-x-2 rounded-r-lg" id="login-offline">
+              <ShieldAlert size={18} className="shrink-0 mt-0.5" />
+              <span>Không thể kết nối đến máy chủ. Vui lòng kiểm tra server (npm run server) rồi thử lại.</span>
+            </div>
+          )}
+
+          {showForgot && (
+            <div className="mb-6 p-4 bg-blue-50 border-l-4 border-blue-500 text-blue-900 text-sm flex items-start space-x-2 rounded-r-lg" id="login-forgot">
+              <Info size={18} className="shrink-0 mt-0.5" />
+              <span>
+                Hệ thống không tự cấp lại mật khẩu qua email. Vui lòng liên hệ <b>Quản lý</b> để được đặt lại mật khẩu
+                (Quản lý vào mục <b>Nhân viên</b> → sửa tài khoản → nhập mật khẩu mới).
+              </span>
             </div>
           )}
 
@@ -112,43 +125,49 @@ export default function LoginView() {
 
             <div className="flex items-center justify-between text-xs pt-1">
               <label className="flex items-center space-x-2 text-gray-500 cursor-pointer">
-                <input type="checkbox" defaultChecked className="rounded border-gray-300 text-brand-red focus:ring-brand-red" />
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={e => setRemember(e.target.checked)}
+                  className="rounded border-gray-300 text-brand-red focus:ring-brand-red"
+                />
                 <span>Ghi nhớ đăng nhập</span>
               </label>
-              <a href="#" className="font-semibold text-brand-red hover:underline" onClick={e => e.preventDefault()}>Quên mật khẩu?</a>
+              <button type="button" className="font-semibold text-brand-red hover:underline cursor-pointer" onClick={() => setShowForgot(v => !v)}>Quên mật khẩu?</button>
             </div>
 
             <button
               id="submit-login-btn"
               type="submit"
-              className="w-full py-3 bg-brand-red hover:bg-brand-red-dark text-white font-semibold text-sm rounded-xl flex items-center justify-center space-x-2 shadow-lg hover:shadow-xl transition-all cursor-pointer mt-4"
+              disabled={submitting}
+              className="w-full py-3 bg-brand-red hover:bg-brand-red-dark disabled:opacity-60 text-white font-semibold text-sm rounded-xl flex items-center justify-center space-x-2 shadow-lg hover:shadow-xl transition-all cursor-pointer mt-4"
             >
               <LogIn size={16} />
-              <span>ĐĂNG NHẬP</span>
+              <span>{submitting ? 'ĐANG ĐĂNG NHẬP...' : 'ĐĂNG NHẬP'}</span>
             </button>
           </form>
 
-          {/* Quick accounts help box for grading ease */}
+          {/* Quick accounts help box for grading ease (chỉ tài khoản đang hoạt động) */}
           <div className="mt-8 pt-6 border-t border-gray-100 text-center" id="quick-login-hints">
             <p className="text-[10px] text-gray-400 uppercase tracking-wider mb-2.5">Tài khoản trải nghiệm nhanh</p>
             <div className="grid grid-cols-2 gap-2 max-h-32 overflow-y-auto pr-1">
-              {employees.map(emp => (
+              {quickAccounts.map(emp => (
                 <button
-                  key={emp.Ma_nhan_vien}
+                  key={emp.username}
                   onClick={() => {
-                    setUsername(emp.Ten_dang_nhap);
+                    setUsername(emp.username);
                     setPassword('123456');
                   }}
                   className={`px-2.5 py-1.5 border border-dashed rounded-lg text-left transition hover:bg-red-50/50 hover:border-red-300 text-[10px] ${
-                    username === emp.Ten_dang_nhap && password === '123456'
+                    username === emp.username && password === '123456'
                       ? 'bg-red-50 border-red-500 text-red-800'
                       : 'border-gray-200 text-gray-600'
                   }`}
                 >
-                  <p className="font-semibold truncate">{emp.Ho_ten}</p>
+                  <p className="font-semibold truncate">{emp.name}</p>
                   <div className="flex justify-between text-[9px] text-gray-400 mt-0.5">
-                    <span>{emp.Ten_dang_nhap}</span>
-                    <span className="font-medium text-brand-red">{emp.Vai_tro}</span>
+                    <span>{emp.username}</span>
+                    <span className="font-medium text-brand-red">{emp.role}</span>
                   </div>
                 </button>
               ))}

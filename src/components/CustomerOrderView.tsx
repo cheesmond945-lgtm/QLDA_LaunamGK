@@ -117,16 +117,21 @@ export default function CustomerOrderView() {
     tables,
     dishes,
     categories,
-    startTableSession,
+    verifyCustomer,
+    setCustomerAuth,
     placeCustomerOrder,
     cancelOrderItem,
+    addToast,
     sessions,
     orders,
     orderDetails,
-    customers,
     recipes,
     materials
   } = useRestaurantStore();
+
+  // Giới hạn số phần mỗi món trong một lần gọi (server cũng kiểm tra)
+  const MAX_QTY_PER_DISH = 20;
+  const warnMaxQty = () => addToast(`Mỗi lần gọi tối đa ${MAX_QTY_PER_DISH} phần cho một món. Vui lòng liên hệ nhân viên nếu cần nhiều hơn.`, 'error');
 
   const formatPrice = (price: any) => {
     const num = typeof price === 'string' ? parseFloat(price) : price;
@@ -144,35 +149,21 @@ export default function CustomerOrderView() {
   // QR Session states
   const [phoneNumber, setPhoneNumber] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [hasExplicitTableParam] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    const hashParams = new URLSearchParams(window.location.hash.split('?')[1] || '');
-    return !!(params.get('table') || params.get('tableId') || hashParams.get('table') || hashParams.get('tableId'));
-  });
-  const [hasPickedTableManually, setHasPickedTableManually] = useState(false);
+  // Bàn lấy từ ?table=; mặc định B12
   const [tableId, setTableId] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.split('?')[1] || '');
-    const raw = params.get('table') || params.get('tableId') || hashParams.get('table') || hashParams.get('tableId') || 'B04';
+    const raw = params.get('table') || params.get('tableId') || hashParams.get('table') || hashParams.get('tableId') || 'B12';
     return raw.trim().toUpperCase();
-    return params.get('table') || params.get('tableId') || hashParams.get('table') || hashParams.get('tableId') || 'B12';
   });
+  // SĐT đã được server xác thực cho bàn hiện tại (dùng để gửi đơn / hủy món)
+  const [verifiedPhone, setVerifiedPhone] = useState('');
+  const [verifying, setVerifying] = useState(false);
   const [enteredCode, setEnteredCode] = useState('');
   const [activeStep, setActiveStep] = useState<'phone' | 'menu' | 'dish_detail' | 'cart' | 'success' | 'tracking'>('phone');
   
   const [currentSessionCode, setCurrentSessionCode] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
-
-  // Auto-select an active table when opened at /customer without ?table= and default B04 has no active session
-  useEffect(() => {
-    if (hasExplicitTableParam || hasPickedTableManually || activeStep !== 'phone') return;
-    const activeSessions = sessions.filter(s => s.Trang_thai === 'active');
-    if (activeSessions.length === 0) return;
-    const currentHasSession = activeSessions.some(s => s.Ma_ban.toUpperCase() === tableId.toUpperCase());
-    if (!currentHasSession) {
-      setTableId(activeSessions[0].Ma_ban.toUpperCase());
-    }
-  }, [sessions, hasExplicitTableParam, hasPickedTableManually, activeStep, tableId]);
 
   // Cart Local state
   interface CartItem {
@@ -208,61 +199,96 @@ export default function CustomerOrderView() {
     document.getElementById('phone-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // Giữ SĐT đã xác thực + giỏ hàng chưa gửi qua F5 (theo từng bàn, chỉ trong tab hiện tại)
+  const storageKey = `giakhanh_customer_${tableId}`;
+  const clearStoredCustomer = () => {
+    try { sessionStorage.removeItem(storageKey); } catch {}
+  };
+
   const handleLeaveTable = () => {
     if (window.confirm('Bạn có chắc chắn muốn rời bàn? Giỏ hàng hiện tại chưa đặt sẽ bị xóa.')) {
       setPhoneNumber('');
+      setVerifiedPhone('');
+      setCustomerAuth(null);
       setCart([]);
+      clearStoredCustomer();
       setActiveStep('phone');
       setErrorMessage('');
     }
   };
 
+  // Xác thực SĐT với server (SĐT của phiên không được gửi xuống trình duyệt)
+  const enterTable = async (phone: string, silent = false) => {
+    setVerifying(true);
+    const result = await verifyCustomer(tableId.trim().toUpperCase(), phone);
+    setVerifying(false);
+    if (!result.success) {
+      if (!silent) setErrorMessage(result.error || 'Không xác thực được bàn ăn.');
+      return false;
+    }
+    if (result.tableId) setTableId(result.tableId);
+    setCurrentSessionCode(result.shareCode || '');
+    setVerifiedPhone(phone);
+    // Chỉ tải đơn của đúng bàn này (server kiểm tra SĐT)
+    setCustomerAuth({ tableId: result.tableId || tableId.trim().toUpperCase(), phone });
+    setActiveStep('menu');
+    setErrorMessage('');
+    return true;
+  };
+
   // Submit Phone / Check in as Host
   const handlePhoneSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-
-    const normalizedTable = tableId.trim().toUpperCase();
-    // Pick the most recent active session for this table
-    const activeSess = sessions
-      .filter(s => s.Ma_ban.trim().toUpperCase() === normalizedTable && s.Trang_thai === 'active')
-      .sort((a, b) => new Date(b.Thoi_gian_bat_dau).getTime() - new Date(a.Thoi_gian_bat_dau).getTime())[0];
-
-    if (!activeSess) {
-      setErrorMessage(`Bàn ${normalizedTable} chưa được kích hoạt. Vui lòng chọn đúng bàn đang mở hoặc liên hệ nhân viên.`);
-      return;
-    }
-
     const trimmedEntered = phoneNumber.replace(/\D/g, '');
     if (trimmedEntered.length !== 10) {
       setErrorMessage('Số điện thoại phải gồm 10 chữ số.');
       return;
     }
-
-    const linkedCustomerPhone = customers.find(c => c.Ma_khach_hang === activeSess.Ma_khach_hang)?.So_dien_thoai || '';
-    const savedPhone = (activeSess.customer_phone || linkedCustomerPhone || '').replace(/\D/g, '');
-    if (savedPhone && trimmedEntered !== savedPhone) {
-      setErrorMessage(`Số điện thoại không đúng với SĐT đã đăng ký cho bàn ${activeSess.Ma_ban}.`);
-      return;
-    }
-
-    setTableId(activeSess.Ma_ban);
-    setCurrentSessionCode(activeSess.Ma_phien_code);
-    setActiveStep('menu');
-    setErrorMessage('');
+    enterTable(trimmedEntered);
   };
 
+  // Khôi phục sau F5: vào lại bàn và lấy lại giỏ hàng chưa gửi
+  useEffect(() => {
+    let saved: { phone?: string; cart?: any[] } | null = null;
+    try { saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch {}
+    if (!saved?.phone) return;
+    if (Array.isArray(saved.cart)) setCart(saved.cart);
+    setPhoneNumber(saved.phone);
+    enterTable(saved.phone, true).then(ok => { if (!ok) clearStoredCustomer(); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!verifiedPhone) return;
+    try { sessionStorage.setItem(storageKey, JSON.stringify({ phone: verifiedPhone, cart })); } catch {}
+  }, [verifiedPhone, cart, storageKey]);
+
   // Cart operations
+  const mergeNotes = (oldNote: string, newNote: string) => {
+    const a = (oldNote || '').trim();
+    const b = (newNote || '').trim();
+    if (!a) return b;
+    if (!b || a.split('; ').includes(b)) return a;
+    return `${a}; ${b}`;
+  };
+
   const addToCart = (dishId: string, quantity: number, notes: string) => {
+    const existingQty = cart.find(item => item.dishId === dishId)?.quantity || 0;
+    if (existingQty + quantity > MAX_QTY_PER_DISH) {
+      warnMaxQty();
+      return;
+    }
     setCart(prev => {
       const existing = prev.find(item => item.dishId === dishId);
       if (existing) {
+        // Thêm lại cùng món: giữ ghi chú cũ và nối thêm ghi chú mới
         return prev.map(item =>
           item.dishId === dishId
-            ? { ...item, quantity: item.quantity + quantity, notes: notes || item.notes }
+            ? { ...item, quantity: item.quantity + quantity, notes: mergeNotes(item.notes, notes) }
             : item
         );
       }
-      return [...prev, { dishId, quantity, notes }];
+      return [...prev, { dishId, quantity, notes: notes.trim() }];
     });
     setSelectedDishId(null);
     setDishNotes('');
@@ -271,6 +297,10 @@ export default function CustomerOrderView() {
   };
 
   const updateCartQty = (dishId: string, delta: number) => {
+    if (delta > 0 && (cart.find(item => item.dishId === dishId)?.quantity || 0) + delta > MAX_QTY_PER_DISH) {
+      warnMaxQty();
+      return;
+    }
     setCart(prev =>
       prev
         .map(item => (item.dishId === dishId ? { ...item, quantity: item.quantity + delta } : item))
@@ -294,7 +324,7 @@ export default function CustomerOrderView() {
   const handleConfirmOrder = () => {
     if (cart.length === 0) return;
     
-    placeCustomerOrder(tableId, cart)
+    placeCustomerOrder(tableId, cart, verifiedPhone)
       .then(() => {
         setCart([]);
         setActiveStep('success');
@@ -308,7 +338,7 @@ export default function CustomerOrderView() {
     const confirmed = window.confirm('Bạn muốn hủy món này khi bếp chưa tiếp nhận?');
     if (!confirmed) return;
 
-    const result = await cancelOrderItem(detailId);
+    const result = await cancelOrderItem(detailId, { phone: verifiedPhone });
     if (!result.success) {
       alert(result.error || 'Không thể hủy món. Vui lòng liên hệ nhân viên để được hỗ trợ.');
     }
@@ -512,7 +542,8 @@ export default function CustomerOrderView() {
   };
 
   const addSuggestionToCart = (suggestion: AssistantSuggestion) => {
-    suggestion.dishIds.forEach(dishId => addToCart(dishId, 1, suggestion.note || 'Gợi ý từ trợ lý món'));
+    // Ghi chú của trợ lý chỉ để khách đọc, không gửi xuống bếp
+    suggestion.dishIds.forEach(dishId => addToCart(dishId, 1, ''));
     setIsAssistantOpen(false);
     setActiveStep('cart');
   };
@@ -522,7 +553,7 @@ export default function CustomerOrderView() {
     if (!firstDishId) return;
     setSelectedDishId(firstDishId);
     setDetailQuantity(1);
-    setDishNotes(suggestion.note || '');
+    setDishNotes('');
     setIsAssistantOpen(false);
     setActiveStep('dish_detail');
   };
@@ -776,8 +807,10 @@ export default function CustomerOrderView() {
     document.getElementById('phone-scroll')?.scrollTo({ top: 0 });
   };
   const quickAdd = (dishId: string) => {
+    if (qtyInCart(dishId) >= MAX_QTY_PER_DISH) { warnMaxQty(); return; }
     setCart(prev => {
       const ex = prev.find(i => i.dishId === dishId);
+      if (ex && ex.quantity >= MAX_QTY_PER_DISH) return prev;
       return ex ? prev.map(i => (i.dishId === dishId ? { ...i, quantity: i.quantity + 1 } : i)) : [...prev, { dishId, quantity: 1, notes: '' }];
     });
   };
@@ -850,7 +883,9 @@ export default function CustomerOrderView() {
   );
 
   const allDishes = activeCategoryDishes(selectedCatId);
-  const featured = dishes.filter(d => /combo/i.test(d.Ten_mon) && !isOut(d)).slice(0, 6);
+  // Combo nổi bật cũng phải thuộc danh mục đang hiển thị
+  const visibleCatIds = activeTabsCategories.map(c => c.Ma_danh_muc);
+  const featured = dishes.filter(d => /combo/i.test(d.Ten_mon) && !isOut(d) && visibleCatIds.includes(d.Ma_danh_muc)).slice(0, 6);
   const browsingAll = selectedCatId === 'all' && !searchQuery.trim();
   const showTabBar = activeStep === 'menu' || activeStep === 'tracking' || activeStep === 'success';
 
@@ -918,7 +953,6 @@ export default function CustomerOrderView() {
                     aria-label="Chọn bàn"
                     value={tableId}
                     onChange={e => {
-                      setHasPickedTableManually(true);
                       setTableId(e.target.value);
                       setErrorMessage('');
                     }}
@@ -970,9 +1004,10 @@ export default function CustomerOrderView() {
                 <button
                   id="btn-guest-submit"
                   type="submit"
-                  className="w-full h-14 rounded-2xl bg-[#A8141A] hover:bg-[#8E0F15] text-[#FFF6EA] text-[15px] font-semibold shadow-[0_12px_24px_-10px_rgb(168_20_26/0.8)] active:scale-[0.98] transition flex items-center justify-center gap-2"
+                  disabled={verifying}
+                  className="w-full h-14 rounded-2xl bg-[#A8141A] hover:bg-[#8E0F15] disabled:opacity-70 text-[#FFF6EA] text-[15px] font-semibold shadow-[0_12px_24px_-10px_rgb(168_20_26/0.8)] active:scale-[0.98] transition flex items-center justify-center gap-2"
                 >
-                  Xem thực đơn <ChevronRight size={18} />
+                  {verifying ? 'Đang kiểm tra...' : <>Xem thực đơn <ChevronRight size={18} /></>}
                 </button>
               </form>
             </div>
@@ -1168,7 +1203,10 @@ export default function CustomerOrderView() {
               <div className="flex items-center gap-1 rounded-full bg-[#FBF8F3] border border-[#E9DFCF] p-1">
                 <button onClick={() => setDetailQuantity(q => Math.max(1, q - 1))} className="w-10 h-10 rounded-full bg-white text-gray-700 flex items-center justify-center shadow-sm active:scale-90" aria-label="Bớt"><Minus size={16} /></button>
                 <span className="w-7 text-center text-[16px] font-semibold tabular-nums">{detailQuantity}</span>
-                <button onClick={() => setDetailQuantity(q => q + 1)} className="w-10 h-10 rounded-full bg-white text-gray-700 flex items-center justify-center shadow-sm active:scale-90" aria-label="Thêm"><Plus size={16} /></button>
+                <button onClick={() => setDetailQuantity(q => {
+                  if (q + qtyInCart(selectedDishId || '') >= MAX_QTY_PER_DISH) { warnMaxQty(); return q; }
+                  return q + 1;
+                })} className="w-10 h-10 rounded-full bg-white text-gray-700 flex items-center justify-center shadow-sm active:scale-90" aria-label="Thêm"><Plus size={16} /></button>
               </div>
               <button
                 id="btn-add-to-cart-confirm"

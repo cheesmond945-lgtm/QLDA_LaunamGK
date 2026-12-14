@@ -32,7 +32,8 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
     setPrice(10000);
     setDesc('');
     setImage('https://images.unsplash.com/photo-1547928500-4722f55cc829?w=600&auto=format&fit=crop&q=60');
-    setStatus(DishStatus.CON_PHUC_VU);
+    // BR08: món mới chưa có định lượng nên chưa thể "Còn phục vụ"
+    setStatus(DishStatus.HET_MON);
     setIsModalOpen(true);
   };
 
@@ -47,30 +48,33 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
     setIsModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !price || !catId) {
+    // Giá 0 là hợp lệ (BR09 chỉ cấm giá âm); chỉ báo thiếu khi ô giá bị bỏ trống
+    const priceMissing = (price as any) === '' || price === null || Number.isNaN(Number(price));
+    if (!name.trim() || priceMissing || !catId) {
       alert('Vui lòng nhập đầy đủ tên món, giá cả và danh mục.');
       return;
     }
 
-    if (price < 0) {
+    if (Number(price) < 0) {
       alert('Giá món ăn không được phép âm (BR09).');
       return;
     }
 
+    // Chờ server trả lời: bị từ chối (vd. BR08) thì giữ hộp thoại để người dùng sửa lại
     const saved = editingDish
-      ? updateDish({
+      ? await updateDish({
           ...editingDish,
-          Ten_mon: name,
+          Ten_mon: name.trim(),
           Ma_danh_muc: catId,
           Don_gia: Number(price),
           Mo_ta: desc,
           Anh_mon: image,
           Trang_thai: status,
         })
-      : addDish({
-          Ten_mon: name,
+      : await addDish({
+          Ten_mon: name.trim(),
           Ma_danh_muc: catId,
           Don_gia: Number(price),
           Mo_ta: desc,
@@ -81,6 +85,22 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
     if (saved) {
       setIsModalOpen(false);
     }
+  };
+
+  // Chỉ nhận file ảnh (JPG/PNG/WEBP/GIF) tối đa 5MB, kể cả khi kéo thả (kéo thả bỏ qua accept="image/*")
+  const readDishImage = (file: File) => {
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowed.includes(file.type)) {
+      alert(`File "${file.name}" không phải ảnh hợp lệ. Vui lòng chọn ảnh JPG, PNG, WEBP hoặc GIF.`);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      alert('Ảnh món ăn vượt quá 5MB. Vui lòng chọn ảnh nhỏ hơn.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => setImage(reader.result as string);
+    reader.readAsDataURL(file);
   };
 
   const filteredDishes = dishes.filter(dish => {
@@ -96,7 +116,7 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
       {/* Title Header */}
       <div className="flex justify-between items-center bg-white p-5 rounded-xl border border-gray-100 shadow-sm" id="menu-header">
         <div>
-          <h2 className="text-xl font-display font-bold text-gray-800 tracking-wide">Danh Mục Thực Đơn</h2>
+          <h2 className="text-xl font-display font-bold text-gray-800 tracking-wide">Thực Đơn &amp; Món Ăn</h2>
         </div>
         <button
           id="btn-add-dish"
@@ -219,7 +239,11 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
                         </button>
 
                         <button
-                          onClick={() => deleteDish(dish.Ma_mon)}
+                          onClick={() => {
+                            if (confirm(`Ngừng phục vụ món "${dish.Ten_mon}"? Món sẽ không còn hiển thị cho khách đặt.`)) {
+                              deleteDish(dish.Ma_mon);
+                            }
+                          }}
                           disabled={dish.Trang_thai === DishStatus.NGUNG_PHUC_VU}
                           className={`p-1 px-1.5 rounded transition ${
                             dish.Trang_thai === DishStatus.NGUNG_PHUC_VU
@@ -285,7 +309,7 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
                     min="0"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-right font-mono font-bold"
                     value={price}
-                    onChange={e => setPrice(Number(e.target.value))}
+                    onChange={e => setPrice(e.target.value === '' ? ('' as any) : Number(e.target.value))}
                   />
                 </div>
                 <div>
@@ -321,12 +345,7 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
                     e.preventDefault();
                     e.currentTarget.classList.remove('border-brand-red', 'bg-red-50/10');
                     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                      const file = e.dataTransfer.files[0];
-                      const reader = new FileReader();
-                      reader.onloadend = () => {
-                        setImage(reader.result as string);
-                      };
-                      reader.readAsDataURL(file);
+                      readDishImage(e.dataTransfer.files[0]);
                     }
                   }}
                   onClick={() => {
@@ -342,12 +361,8 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
                     className="hidden"
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
-                        const file = e.target.files[0];
-                        const reader = new FileReader();
-                        reader.onloadend = () => {
-                          setImage(reader.result as string);
-                        };
-                        reader.readAsDataURL(file);
+                        readDishImage(e.target.files[0]);
+                        e.target.value = '';
                       }
                     }}
                   />
@@ -391,7 +406,9 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
                   value={status}
                   onChange={e => setStatus(e.target.value as DishStatus)}
                 >
-                  <option value={DishStatus.CON_PHUC_VU}>{DishStatus.CON_PHUC_VU}</option>
+                  <option value={DishStatus.CON_PHUC_VU} disabled={!editingDish}>
+                    {DishStatus.CON_PHUC_VU}{!editingDish ? ' (cần khai báo định lượng trước)' : ''}
+                  </option>
                   <option value={DishStatus.HET_MON}>{DishStatus.HET_MON}</option>
                   <option value={DishStatus.NGUNG_PHUC_VU}>{DishStatus.NGUNG_PHUC_VU}</option>
                 </select>

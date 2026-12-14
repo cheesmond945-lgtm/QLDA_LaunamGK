@@ -36,52 +36,74 @@ export default function AccountView() {
     setIsModalOpen(true);
   };
 
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const isEditingSelf = !!editingEmp && editingEmp.Ma_nhan_vien === currentUser?.Ma_nhan_vien;
+
   const openEditModal = (emp: Employee) => {
     setEditingEmp(emp);
     setFullName(emp.Ho_ten);
     setUsername(emp.Ten_dang_nhap);
-    setPassword(emp.Mat_khau_hash);
+    setPassword(''); // không hiển thị mật khẩu/chuỗi băm; để trống = giữ mật khẩu cũ
     setPhone(emp.SOT);
     setRole(emp.Vai_tro);
     setStatus(emp.Trang_thai_tai_khoan);
+    setFormError('');
     setIsModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName || !username || !phone) {
-      alert('Vui lòng điền đầy đủ các thông tin bắt buộc.');
-      return;
+    setFormError('');
+    const name = fullName.trim();
+    const user = username.trim();
+    const tel = phone.trim();
+
+    if (!name) return setFormError('Họ và tên không hợp lệ (không được để trống hoặc chỉ gồm khoảng trắng).');
+    if (!editingEmp && (!user || /\s/.test(user))) return setFormError('Tên đăng nhập không hợp lệ (không được trống hoặc chứa khoảng trắng).');
+    if (!editingEmp && employees.some(emp => emp.Ten_dang_nhap.toLowerCase() === user.toLowerCase())) {
+      return setFormError(`Tên đăng nhập "${user}" đã tồn tại.`);
+    }
+    if (!/^0[0-9]{9}$/.test(tel)) return setFormError('Số điện thoại không hợp lệ (gồm 10 chữ số, bắt đầu bằng 0).');
+    if (!editingEmp && password.trim().length < 6) return setFormError('Mật khẩu phải có ít nhất 6 ký tự.');
+    if (editingEmp && password !== '' && password.trim().length < 6) return setFormError('Mật khẩu mới phải có ít nhất 6 ký tự.');
+    if (isEditingSelf && (status !== 'Hoạt động' || role !== editingEmp!.Vai_tro)) {
+      return setFormError('Bạn không thể tự khóa hoặc tự đổi vai trò của tài khoản đang đăng nhập.');
     }
 
-    if (editingEmp) {
-      updateEmployee({
-        ...editingEmp,
-        Ho_ten: fullName,
-        Ten_dang_nhap: username,
-        Mat_khau_hash: password,
-        SOT: phone,
-        Vai_tro: role,
-        Trang_thai_tai_khoan: status,
-      });
+    setSaving(true);
+    const result = editingEmp
+      ? await updateEmployee({
+          ...editingEmp,
+          Ho_ten: name,
+          SOT: tel,
+          Vai_tro: role,
+          Trang_thai_tai_khoan: status,
+          password: password || undefined,
+        })
+      : await addEmployee({
+          Ho_ten: name,
+          Ten_dang_nhap: user,
+          Mat_khau_hash: '',
+          password,
+          SOT: tel,
+          Vai_tro: role,
+          Trang_thai_tai_khoan: status,
+        });
+    setSaving(false);
+    if (result.success) {
+      setIsModalOpen(false);
     } else {
-      addEmployee({
-        Ho_ten: fullName,
-        Ten_dang_nhap: username,
-        Mat_khau_hash: password,
-        SOT: phone,
-        Vai_tro: role,
-        Trang_thai_tai_khoan: status,
-      });
+      setFormError(result.error || 'Lưu thông tin nhân viên thất bại.');
     }
-    setIsModalOpen(false);
   };
 
-  const toggleStatus = (emp: Employee) => {
-    updateEmployee({
+  const toggleStatus = async (emp: Employee) => {
+    const result = await updateEmployee({
       ...emp,
       Trang_thai_tai_khoan: emp.Trang_thai_tai_khoan === 'Hoạt động' ? 'Ngừng hoạt động' : 'Hoạt động',
     });
+    if (!result.success) alert(result.error || 'Không thể đổi trạng thái tài khoản.');
   };
 
   const filteredEmployees = employees.filter(emp => {
@@ -255,6 +277,12 @@ export default function AccountView() {
 
             {/* Form */}
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              {formError && (
+                <div className="p-3 bg-red-50 border-l-4 border-red-600 text-red-800 text-xs rounded-r-lg flex items-start gap-2" id="employee-form-error">
+                  <ShieldAlert size={15} className="shrink-0 mt-0.5" />
+                  <span>{formError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Họ và tên *</label>
                 <input
@@ -281,12 +309,15 @@ export default function AccountView() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Mật khẩu *</label>
+                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">
+                    {editingEmp ? 'Mật khẩu mới' : 'Mật khẩu *'}
+                  </label>
                   <input
-                    type="text"
-                    required
+                    type="password"
+                    required={!editingEmp}
+                    autoComplete="new-password"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200"
-                    placeholder="Mật khẩu"
+                    placeholder={editingEmp ? 'Để trống nếu không đổi' : 'Ít nhất 6 ký tự'}
                     value={password}
                     onChange={e => setPassword(e.target.value)}
                   />
@@ -309,8 +340,10 @@ export default function AccountView() {
                 <div>
                   <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Vai trò</label>
                   <select
-                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white"
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white disabled:bg-gray-50 disabled:cursor-not-allowed"
                     value={role}
+                    disabled={isEditingSelf}
+                    title={isEditingSelf ? 'Không thể tự đổi vai trò của tài khoản đang đăng nhập' : undefined}
                     onChange={e => setRole(e.target.value as UserRole)}
                   >
                     {Object.values(UserRole).map(r => (
@@ -321,8 +354,10 @@ export default function AccountView() {
                 <div>
                   <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Trạng thái</label>
                   <select
-                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white"
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-white disabled:bg-gray-50 disabled:cursor-not-allowed"
                     value={status}
+                    disabled={isEditingSelf}
+                    title={isEditingSelf ? 'Không thể tự khóa tài khoản đang đăng nhập' : undefined}
                     onChange={e => setStatus(e.target.value as any)}
                   >
                     <option value="Hoạt động">Hoạt động</option>
@@ -341,9 +376,10 @@ export default function AccountView() {
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-3 bg-brand-red hover:bg-brand-red-dark text-white rounded-xl font-semibold text-xs shadow-md cursor-pointer"
+                  disabled={saving}
+                  className="flex-1 py-3 bg-brand-red hover:bg-brand-red-dark disabled:opacity-60 text-white rounded-xl font-semibold text-xs shadow-md cursor-pointer"
                 >
-                  LƯU THAY ĐỔI
+                  {saving ? 'ĐANG LƯU...' : 'LƯU THAY ĐỔI'}
                 </button>
               </div>
             </form>
