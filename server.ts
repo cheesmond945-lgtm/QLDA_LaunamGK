@@ -979,34 +979,40 @@ app.put('/api/order-details/:id/status', requireAuth('Bếp', 'Phục vụ'), (r
       });
     }
 
-    // Deduct stock and record transactions
+    // Deduct stock, record transactions, and update item status atomically
     const newTxList: InventoryTransaction[] = [];
-    recipes.forEach(recipe => {
-      const mIdx = materials.findIndex(m => m.id === recipe.material_id);
-      if (mIdx !== -1) {
-        const consumed = roundQty(recipe.quantity * item.quantity);
-        materials[mIdx].stock_current = Math.max(0, roundQty(materials[mIdx].stock_current - consumed));
+    const committed = db.runTransaction(() => {
+      recipes.forEach(recipe => {
+        const mIdx = materials.findIndex(m => m.id === recipe.material_id);
+        if (mIdx !== -1) {
+          const consumed = roundQty(recipe.quantity * item.quantity);
+          materials[mIdx].stock_current = Math.max(0, roundQty(materials[mIdx].stock_current - consumed));
 
-        newTxList.push({
-          id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
-          material_id: recipe.material_id,
-          transaction_type: 'XUAT',
-          quantity: consumed,
-          created_at: new Date().toISOString(),
-          reference_id: item.order_id,
-          notes: `Khấu trừ tự động chế biến chi tiết đơn ${item.id}`
-        });
-      }
+          newTxList.push({
+            id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+            material_id: recipe.material_id,
+            transaction_type: 'XUAT',
+            quantity: consumed,
+            created_at: new Date().toISOString(),
+            reference_id: item.order_id,
+            notes: `Khấu trừ tự động chế biến chi tiết đơn ${item.id}`
+          });
+        }
+      });
+
+      item.item_status = status;
+      db.save('raw_materials', materials);
+      db.save('inventory_transactions', [...newTxList, ...transactions]);
+      db.save('order_details', orderDetails);
+      return true;
     });
-
-    db.save('raw_materials', materials);
-    db.save('inventory_transactions', [...newTxList, ...transactions]);
+    if (!committed) return res.status(500).json({ error: 'Lỗi giao dịch trừ kho khi nhận nấu.' });
     logAction(operatorId || 'system', operatorName || 'Bếp', 'Khấu trừ kho tự động', `Đã trừ nguyên liệu cho chi tiết món ${item.dish_id} x${item.quantity} trong đơn ${item.order_id}`);
+  } else {
+    // Update detail status
+    item.item_status = status;
+    db.save('order_details', orderDetails);
   }
-
-  // Update detail status
-  item.item_status = status;
-  db.save('order_details', orderDetails);
 
   // Re-compute parent order aggregate service status
   setTimeout(() => {
@@ -1311,32 +1317,36 @@ app.post('/api/import-receipts', requireAuth('Kho'), (req, res) => {
     receipt_image: receiptImage
   };
 
-  db.save('import_receipts', [newReceipt, ...db.get('import_receipts')]);
-  db.save('import_receipt_details', [...receiptDetails, ...db.get('import_receipt_details')]);
+  const committed = db.runTransaction(() => {
+    db.save('import_receipts', [newReceipt, ...db.get('import_receipts')]);
+    db.save('import_receipt_details', [...receiptDetails, ...db.get('import_receipt_details')]);
 
-  // Adjust materials inventory and write transaction logs
-  const materials = db.get('raw_materials');
-  const transactions = db.get('inventory_transactions');
-  const newTxList: InventoryTransaction[] = [];
+    // Adjust materials inventory and write transaction logs
+    const materials = db.get('raw_materials');
+    const transactions = db.get('inventory_transactions');
+    const newTxList: InventoryTransaction[] = [];
 
-  items.forEach((it: any) => {
-    const mIdx = materials.findIndex(m => m.id === it.materialId);
-    if (mIdx !== -1) {
-      materials[mIdx].stock_current = roundQty(materials[mIdx].stock_current + Number(it.quantity));
-      newTxList.push({
-        id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
-        material_id: it.materialId,
-        transaction_type: 'NHAP',
-        quantity: Number(it.quantity),
-        created_at: new Date().toISOString(),
-        reference_id: receiptId,
-        notes: `Nhập kho theo biên bản ${receiptId}`
-      });
-    }
+    items.forEach((it: any) => {
+      const mIdx = materials.findIndex(m => m.id === it.materialId);
+      if (mIdx !== -1) {
+        materials[mIdx].stock_current = roundQty(materials[mIdx].stock_current + Number(it.quantity));
+        newTxList.push({
+          id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+          material_id: it.materialId,
+          transaction_type: 'NHAP',
+          quantity: Number(it.quantity),
+          created_at: new Date().toISOString(),
+          reference_id: receiptId,
+          notes: `Nhập kho theo biên bản ${receiptId}`
+        });
+      }
+    });
+
+    db.save('raw_materials', materials);
+    db.save('inventory_transactions', [...newTxList, ...transactions]);
+    return true;
   });
-
-  db.save('raw_materials', materials);
-  db.save('inventory_transactions', [...newTxList, ...transactions]);
+  if (!committed) return res.status(500).json({ error: 'Lỗi giao dịch lưu biên bản nhập kho.' });
 
   logAction(employeeId, employeeName, 'Biên bản nhập hàng', `Tạo biên bản nhập hàng ${receiptId} (người giao: ${String(shipperName).trim()}), tổng cộng trị giá: ${totalValue.toLocaleString('vi-VN')}đ (BR07)`);
   return res.json({ success: true, receipt: newReceipt });

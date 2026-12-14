@@ -23,7 +23,6 @@ import {
   Compass,
   Play,
   BookmarkCheck,
-  Printer,
   Layers,
   ArrowUpRight,
   ArrowDownLeft,
@@ -52,6 +51,8 @@ export default function ReceptionLayout() {
     reservations,
     customers,
     refreshData,
+    activateTable,
+    deactivateTable,
     updateReservationStatus,
     setTableStatusManual,
     startTableSession,
@@ -152,7 +153,6 @@ export default function ReceptionLayout() {
   const [manualPhoneInp, setManualPhoneInp] = useState('');
   const [phoneError, setPhoneError] = useState('');
   const [showManualBookingSuccess, setShowManualBookingSuccess] = useState(false);
-  const [showFormSampleId, setShowFormSampleId] = useState<string | null>(null);
 
   const [instantPhone, setInstantPhone] = useState('');
   const [instantCustomerName, setInstantCustomerName] = useState('');
@@ -639,11 +639,7 @@ export default function ReceptionLayout() {
     const canTemp = diffMin > TEMP_SESSION_MINUTES + BOOKING_PREP_BUFFER_MINUTES;
     const canCheckIn = diffMin <= CHECKIN_EARLY_MINUTES && diffMin >= -HOLD_GRACE_MINUTES;
     const isExpired = diffMin < -HOLD_GRACE_MINUTES;
-    const cancelled = booking.Trang_thai === 'Đã hủy do quá giờ giữ bàn' || booking.Trang_thai === 'Đã hủy do quá giờ' || booking.Trang_thai === 'Đã hủy';
 
-    if (cancelled) {
-      return { key: 'cancelled' as const, label: 'ĐÃ HỦY DO QUÁ GIỜ', diffMin, returnBy, tone: 'green' };
-    }
     if (isExpired) {
       return { key: 'expired' as const, label: 'QUÁ GIỜ GIỮ BÀN', diffMin, returnBy, tone: 'red' };
     }
@@ -1346,9 +1342,8 @@ export default function ReceptionLayout() {
                       <button
                         type="button"
                         onClick={() => {
-                          setTableStatusManual(currentModalTable.Ma_ban, TableStatus.TRONG);
+                          deactivateTable(currentModalTable.Ma_ban);
                           closeModal();
-                          alert(`Đã chuyển trạng thái bàn ${currentModalTable.Ma_ban} về Trống thành công.`);
                         }}
                         className="shrink-0 h-9 px-3 rounded-xl border border-sky-200 bg-white text-[12.5px] font-medium text-sky-800 hover:bg-sky-100 cursor-pointer"
                       >
@@ -1520,6 +1515,18 @@ export default function ReceptionLayout() {
                         >
                           <Play size={15} className="fill-current" /> Mở bàn {currentModalTable.Ma_ban}
                         </button>
+                        {st === TableStatus.TRONG && viewMode !== 'PAST' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              activateTable(currentModalTable.Ma_ban);
+                              closeModal();
+                            }}
+                            className="w-full h-10 rounded-full border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[13px] font-medium cursor-pointer transition"
+                          >
+                            Đánh dấu đang chuẩn bị đón khách
+                          </button>
+                        )}
                       </form>
                     );
                   })()}
@@ -1797,16 +1804,15 @@ export default function ReceptionLayout() {
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                           {[
                             'ĐẶT TRƯỚC - CHỜ KHÁCH',
                             'CÒN CÓ THỂ TẠO PHIÊN TẠM',
                             'SẮP ĐẾN GIỜ GIỮ BÀN',
-                            'QUÁ GIỜ GIỮ BÀN',
-                            'ĐÃ HỦY DO QUÁ GIỜ'
+                            'QUÁ GIỜ GIỮ BÀN'
                           ].map(label => {
                             const active = bookingState.label === label;
-                            const isGreen = label === 'CÒN CÓ THỂ TẠO PHIÊN TẠM' || label === 'ĐÃ HỦY DO QUÁ GIỜ';
+                            const isGreen = label === 'CÒN CÓ THỂ TẠO PHIÊN TẠM';
                             const isRed = label === 'SẮP ĐẾN GIỜ GIỮ BÀN' || label === 'QUÁ GIỜ GIỮ BÀN';
                             return (
                               <span
@@ -2150,158 +2156,6 @@ export default function ReceptionLayout() {
         );
       })()}
 
-      {/* 5. POPUP MODAL: PRINT MACHINE PIECE PREVIEW (ERP DRAFT PRINT TEMPLATE) */}
-      {showFormSampleId && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-[#FAF9F6] border-2 border-dashed border-gray-400 rounded-xl p-6 w-full max-w-sm space-y-4 animate-in fade-in zoom-in text-gray-800 shadow-2xl relative">
-            <button
-              onClick={() => setShowFormSampleId(null)}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-650 cursor-pointer font-bold text-lg"
-            >
-              ✕
-            </button>
-
-            {/* Template Header block */}
-            <div className="text-center font-sans space-y-1">
-              <h1 className="text-sm font-black tracking-widest text-[#EE3124]">LẨU NẤM GIA KHÁNH</h1>
-              <p className="text-[9px] text-gray-500 uppercase tracking-widest">--- MẪU IN PHIẾU BÀN ĐỒNG BỘ ---</p>
-              <p className="text-[10px] text-gray-400 font-mono">Bản nháp trực quầy Lễ Tân</p>
-            </div>
-
-            <div className="border-t border-b border-dashed border-gray-300 py-3 space-y-2 text-xs">
-              <div className="flex justify-between font-mono">
-                <span>Số Bàn Ăn:</span>
-                <span className="font-bold text-gray-900">Bàn {showFormSampleId}</span>
-              </div>
-              <div className="flex justify-between font-mono">
-                <span>Mã Phiên Trình Bày:</span>
-                <span className="font-bold text-blue-600">s_{showFormSampleId}_DEMO</span>
-              </div>
-              <div className="flex justify-between font-mono">
-                <span>Code đối soát:</span>
-                <span className="font-bold text-[#EE3124]">9X42A</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Đại diện đặt:</span>
-                <span className="font-semibold text-gray-800">Hoàng Khánh Vy (Phòng VIP)</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Điện thoại:</span>
-                <span className="font-mono font-bold text-gray-800">0938.888.999</span>
-              </div>
-            </div>
-
-            <div className="bg-white p-3 rounded-xl border text-center space-y-1">
-              <span className="text-[10px] text-indigo-700 font-bold block bg-indigo-50 py-0.5 rounded uppercase tracking-wider">
-                PHIỀU BIÊN NHẬN GIỮ BÀN
-              </span>
-              <p className="text-[10px] text-gray-500 leading-relaxed pt-1">
-                Lưu hành nội bộ bộ phận lễ tân & quản lý bàn lẩu. Đơn hàng tự động lưu trữ trên máy chủ an toàn.
-              </p>
-            </div>
-
-            <button
-              onClick={() => {
-                alert('Phiếu đang được in thử ra máy quầy lễ tân chi nhánh...');
-                setShowFormSampleId(null);
-              }}
-              className="w-full py-2 bg-[#EE3124] hover:bg-brand-red-dark text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center justify-center space-x-1"
-            >
-              <Printer size={13} />
-              <span>XÁC NHẬN IN THỬ TẠI QUẦY</span>
-            </button>
-          </div>
-        </div>
-      )}
-
     </div>
   );
-
-  // Helper Sub-Component to render table cards inside blueprint map
-  function renderTableCard(
-    table: typeof tables[0], 
-    simStatus: string | TableStatus, 
-    booking: typeof reservations[0] | undefined, 
-    session: typeof sessions[0] | undefined
-  ) {
-    let cardStyle = '';
-    let textStyle = '';
-    let badgeText = '';
-    let indicatorBulb = '';
-
-    if (simStatus === 'BOOKED' && booking) {
-      cardStyle = 'bg-stone-50 border-2 border-indigo-600 hover:bg-indigo-50/55';
-      textStyle = 'text-indigo-950';
-      badgeText = `Lịch: ${booking.Gio_dat}`;
-      indicatorBulb = 'bg-[#7B2CBF] scale-[1.1] animate-pulse';
-    } else if (simStatus === TableStatus.CO_KHACH) {
-      cardStyle = 'bg-[#EE3124] text-white hover:bg-[#d6281e] border-2 border-[#EE3124]';
-      textStyle = 'text-white';
-      // Dynamically calculate timer text
-      const timerText = session ? getActiveTimer(session.Thoi_gian_bat_dau) : '';
-      badgeText = timerText || 'Đang ăn';
-      indicatorBulb = 'bg-white block animate-pulse';
-    } else if (simStatus === TableStatus.DANG_DON) {
-      cardStyle = 'bg-gray-100 text-gray-500 hover:bg-gray-200 border-2 border-gray-300';
-      textStyle = 'text-gray-700';
-      badgeText = 'Lau dọn';
-      indicatorBulb = 'bg-orange-500';
-    } else {
-      // Normal Available state
-      cardStyle = 'bg-[#E8F5E9] hover:bg-[#C8E6C9] border-2 border-emerald-300 text-emerald-900';
-      textStyle = 'text-emerald-950';
-      badgeText = 'Trống';
-      indicatorBulb = 'bg-emerald-500';
-    }
-
-    return (
-      <button
-        onClick={() => handleTableClick(table.Ma_ban)}
-        className={`w-full p-3.5 rounded-lg text-left h-32 flex flex-col justify-between transition-all duration-200 hover:shadow-md cursor-pointer select-none relative ${cardStyle}`}
-        id={`table-trigger-${table.Ma_ban}`}
-      >
-        {/* Table information display */}
-        <div className="flex justify-between items-start w-full">
-          <div>
-            <h4 className="font-sans font-black text-base tracking-tight leading-none block">{table.Ma_ban}</h4>
-            <span className={`text-[8px] font-bold block mt-1 px-1 py-0.5 rounded uppercase font-mono tracking-wider border align-middle max-w-fit ${
-              simStatus === TableStatus.CO_KHACH
-                ? 'bg-white/20 border-white/40 text-white'
-                : 'bg-black/5 border-black/10 text-gray-500'
-            }`}>
-              Bàn {table.Suc_chua} Ghế
-            </span>
-          </div>
-
-          {/* Connected Bulb status element WITHOUT P_STATUS label */}
-          <div className="flex items-center shrink-0">
-            <span className={`w-2.5 h-2.5 rounded-full ring-2 ring-white/10 ${indicatorBulb}`}></span>
-          </div>
-        </div>
-
-        {/* Dynamic description of booking or active phone detail */}
-        <div className="my-1.5 truncate">
-          {booking ? (
-            <div className="truncate text-[10px] leading-relaxed">
-              <p className="font-black truncate">Khách: {booking.Ten_khach_hang}</p>
-              <p className="font-mono text-[9px] opacity-80">{maskPhoneNumber(booking.So_dien_thoai)}</p>
-            </div>
-          ) : session ? (
-            <div className="text-[10px] leading-relaxed truncate">
-              <p className="font-black block truncate">SĐT quầy:</p>
-              <p className="font-mono text-[9px] opacity-80">{session.Ma_phien_code}</p>
-            </div>
-          ) : (
-            <div className="min-h-5" aria-hidden="true"></div>
-          )}
-        </div>
-
-        {/* Dynamic status labels at bottom */}
-        <div className="border-t border-black/5 pt-1.5 flex justify-between items-center text-[9px] font-black uppercase font-mono tracking-wider">
-          <span className="opacity-90">{badgeText}</span>
-          <span className="opacity-60 text-[8px]">T.{table.Tang}</span>
-        </div>
-      </button>
-    );
-  }
 }

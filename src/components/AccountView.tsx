@@ -99,10 +99,12 @@ export default function AccountView() {
   };
 
   const toggleStatus = async (emp: Employee) => {
-    const result = await updateEmployee({
-      ...emp,
-      Trang_thai_tai_khoan: emp.Trang_thai_tai_khoan === 'Hoạt động' ? 'Ngừng hoạt động' : 'Hoạt động',
-    });
+    const result = emp.Trang_thai_tai_khoan === 'Hoạt động'
+      ? await deleteEmployee(emp.Ma_nhan_vien)
+      : await updateEmployee({
+          ...emp,
+          Trang_thai_tai_khoan: 'Hoạt động',
+        });
     if (!result.success) alert(result.error || 'Không thể đổi trạng thái tài khoản.');
   };
 

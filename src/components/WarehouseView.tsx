@@ -22,6 +22,7 @@ type ImportRow = {
     quantity?: string;
     price?: string;
     newMinStock?: string;
+    notes?: string;
   };
 };
 
@@ -286,8 +287,11 @@ export default function WarehouseView() {
         isValid = false;
       }
 
-      if (row.quantity === '' || !Number.isFinite(Number(row.quantity)) || Number(row.quantity) < 1) {
-        error.quantity = 'Số lượng nhập phải từ 1 trở lên';
+      if (row.quantity === '' || !Number.isFinite(Number(row.quantity)) || Number(row.quantity) < 0) {
+        error.quantity = 'Số lượng nhập phải từ 0 trở lên (BR06)';
+        isValid = false;
+      } else if (Number(row.quantity) === 0 && !row.notes.trim()) {
+        error.notes = 'SL = 0 bắt buộc ghi chú lý do (BR06)';
         isValid = false;
       } else if (mat && mat.Ton_kho_toi_da > 0 && mat.Ton_kho_hien_tai + Number(row.quantity) > mat.Ton_kho_toi_da) {
         const room = Math.max(0, Math.round((mat.Ton_kho_toi_da - mat.Ton_kho_hien_tai) * 1000) / 1000);
@@ -715,7 +719,7 @@ export default function WarehouseView() {
                           <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1.5">SL nhập *</label>
                           <input
                             type="number"
-                            min="1"
+                            min="0"
                             placeholder="0"
                             className={`w-full px-3 py-2 bg-white border rounded-xl text-sm font-bold tabular-nums text-center outline-none ${row.error?.quantity ? 'border-red-500 focus:ring-1 focus:ring-red-500' : 'border-gray-200 focus:border-[#EE3124]'}`}
                             value={row.quantity}
@@ -765,10 +769,11 @@ export default function WarehouseView() {
                           <input
                             type="text"
                             placeholder="..."
-                            className="w-full px-3 py-2 bg-white border border-gray-200 focus:border-[#EE3124] rounded-xl text-sm outline-none"
+                            className={`w-full px-3 py-2 bg-white border rounded-xl text-sm outline-none ${row.error?.notes ? 'border-red-500 focus:ring-1 focus:ring-red-500' : 'border-gray-200 focus:border-[#EE3124]'}`}
                             value={row.notes}
                             onChange={(e) => handleRowChange(row.id, 'notes', e.target.value)}
                           />
+                          {row.error?.notes && <p className="text-xs text-red-500 mt-1.5 font-medium">{row.error.notes}</p>}
                         </div>
 
                         <div className="md:col-span-1 flex items-end justify-center pb-1 h-full">

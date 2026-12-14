@@ -193,7 +193,7 @@ interface RestaurantContextType {
   cancelOrderItem: (detailId: string, opts?: { reason?: string; markOutOfStock?: boolean; phone?: string }) => Promise<{ success: boolean; error?: string }>;
   addEmployee: (emp: Omit<Employee, 'Ma_nhan_vien'> & { password?: string }) => Promise<{ success: boolean; error?: string }>;
   updateEmployee: (emp: Employee & { password?: string }) => Promise<{ success: boolean; error?: string }>;
-  deleteEmployee: (id: string) => void;
+  deleteEmployee: (id: string) => Promise<{ success: boolean; error?: string }>;
   addDish: (dish: Omit<Dish, 'Ma_mon'>) => Promise<boolean>;
   updateDish: (dish: Dish, opts?: { silent?: boolean }) => Promise<boolean>;
   deleteDish: (id: string) => void;
@@ -208,9 +208,8 @@ interface RestaurantContextType {
   logSystemAction: (action: string, changeDetails: string) => void;
   closeSessionAndPay: (sessionId: string) => void;
   setTableStatusManual: (tableId: string, status: TableStatus) => void;
-  addReservation: (res: Omit<TableReservation, 'Ma_dat_ban'>) => void;
   updateReservationStatus: (resId: string, status: 'Chờ đến' | 'Đã nhận phiên' | 'Đã hủy') => void;
-  updateOrderInvoice: (orderId: string, imageBase64: string) => void;
+  updateOrderInvoice: (orderId: string, imageBase64: string) => Promise<boolean>;
   refreshData: () => void;
 }
 
@@ -664,15 +663,15 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     return result;
   };
 
-  const deleteEmployee = (id: string) => {
-    sendJson(`/api/employees/${id}`, 'DELETE').then(result => {
-      if (result.success) {
-        addToast(`Đã khóa tài khoản của nhân viên ${id}.`, 'info');
-        refreshData();
-      } else {
-        addToast(result.error || 'Không thể khóa tài khoản.', 'error');
-      }
-    });
+  const deleteEmployee = async (id: string) => {
+    const result = await sendJson(`/api/employees/${id}`, 'DELETE');
+    if (result.success) {
+      addToast(`Đã khóa tài khoản của nhân viên ${id}.`, 'info');
+      refreshData();
+    } else {
+      addToast(result.error || 'Không thể khóa tài khoản.', 'error');
+    }
+    return result;
   };
 
   const addDish = async (dish: Omit<Dish, 'Ma_mon'>): Promise<boolean> => {
@@ -916,25 +915,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     });
   };
 
-  const addReservation = (res: Omit<TableReservation, 'Ma_dat_ban'>) => {
-    fetch('/api/reservations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        tableId: res.Ma_ban,
-        customerName: res.Ten_khach_hang,
-        phone: res.So_dien_thoai,
-        date: res.Ngay_dat,
-        time: res.Gio_dat
-      })
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
-        addToast('Lịch đặt bàn trước đã lưu thành công.', 'success');
-        refreshData();
-      }
-    });
-  };
-
   const updateReservationStatus = (resId: string, status: 'Chờ đến' | 'Đã nhận phiên' | 'Đã hủy') => {
     fetch(`/api/reservations/${resId}/status`, {
       method: 'PUT',
@@ -947,17 +927,15 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     });
   };
 
-  const updateOrderInvoice = (orderId: string, imageBase64: string) => {
-    fetch(`/api/orders/${orderId}/invoice`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64, operatorId: currentUser?.Ma_nhan_vien, operatorName: currentUser?.Ho_ten })
-    }).then(res => res.json()).then(data => {
-      if (data.success) {
-        addToast('Đã tải ảnh hóa đơn biên nhận thành công!', 'success');
-        refreshData();
-      }
-    });
+  const updateOrderInvoice = async (orderId: string, imageBase64: string): Promise<boolean> => {
+    const result = await sendJson(`/api/orders/${orderId}/invoice`, 'POST', { imageBase64 });
+    if (result.success) {
+      addToast('Đã tải ảnh hóa đơn biên nhận thành công!', 'success');
+      refreshData();
+      return true;
+    }
+    addToast(result.error || 'Tải ảnh hóa đơn thất bại.', 'error');
+    return false;
   };
 
   return (
@@ -1019,7 +997,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         logSystemAction,
         closeSessionAndPay,
         setTableStatusManual,
-        addReservation,
         updateReservationStatus,
         updateOrderInvoice,
         refreshData,

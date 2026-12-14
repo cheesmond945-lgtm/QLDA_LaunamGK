@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 
 export default function DashboardView({ onNavigate }: { onNavigate?: (tab: string) => void }) {
-  const { orders, orderDetails, tables, materials, importReceipts, logs, dishes, categories, sessions, addToast } = useRestaurantStore();
+  const { orders, orderDetails, tables, materials, importReceipts, logs, dishes, categories, sessions, addToast, updateOrderInvoice } = useRestaurantStore();
 
   const [activeReportTab, setActiveReportTab] = useState<'revenue' | 'orders' | 'inventory' | 'materials' | 'materials_report' | 'staff_report' | 'logs'>('revenue');
   const [logSearch, setLogSearch] = useState('');
@@ -590,12 +590,27 @@ export default function DashboardView({ onNavigate }: { onNavigate?: (tab: strin
                             </span>
                           </td>
                           <td className="py-3.5 text-center">
-                            <button
-                              onClick={() => setSelectedOrderDetailsForModal(o)}
-                              className="px-3 py-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 hover:text-blue-700 rounded-lg text-xs font-bold transition-colors border border-blue-200 shadow-sm cursor-pointer"
-                            >
-                              Xem
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                onClick={() => setSelectedOrderDetailsForModal(o)}
+                                className="px-3 py-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 hover:text-blue-700 rounded-lg text-xs font-bold transition-colors border border-blue-200 shadow-sm cursor-pointer"
+                              >
+                                Xem
+                              </button>
+                              {o.Anh_hoa_don && (
+                                <button
+                                  onClick={() => {
+                                    setSelectedInvoiceImage(o.Anh_hoa_don!);
+                                    setSelectedInvoiceNumber(o.Ma_hd_dat_mon);
+                                  }}
+                                  className="px-2.5 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg text-xs font-bold transition-colors border border-emerald-200 shadow-sm cursor-pointer inline-flex items-center gap-1"
+                                  title="Xem ảnh hóa đơn"
+                                >
+                                  <Eye size={13} />
+                                  <span>HĐ</span>
+                                </button>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3.5 text-right font-mono font-bold text-gray-800">
                             {o.Tong_tien.toLocaleString()}đ
@@ -920,13 +935,32 @@ export default function DashboardView({ onNavigate }: { onNavigate?: (tab: strin
       )}
 
       {/* Order Details Modal */}
-      {selectedOrderDetailsForModal && (
+      {selectedOrderDetailsForModal && (() => {
+        const latestOrder = orders.find(o => o.Ma_hd_dat_mon === selectedOrderDetailsForModal.Ma_hd_dat_mon) || selectedOrderDetailsForModal;
+        const handleInvoiceUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          if (file.size > 5 * 1024 * 1024) {
+            addToast('Ảnh hóa đơn không được vượt quá 5MB.', 'error');
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = async () => {
+            if (typeof reader.result === 'string') {
+              await updateOrderInvoice(latestOrder.Ma_hd_dat_mon, reader.result);
+            }
+          };
+          reader.readAsDataURL(file);
+        };
+
+        return (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden flex flex-col max-h-[85vh]">
             <div className="p-4 border-b border-gray-150 bg-gray-50 flex justify-between items-center">
               <div>
                 <h3 className="font-bold text-gray-900 text-lg">Chi tiết phiên đặt món</h3>
-                <p className="text-xs text-gray-500 font-mono mt-0.5">Mã phiên: {selectedOrderDetailsForModal.Ma_phien}</p>
+                <p className="text-xs text-gray-500 font-mono mt-0.5">Mã phiên: {latestOrder.Ma_phien}</p>
               </div>
               <button 
                 onClick={() => setSelectedOrderDetailsForModal(null)}
@@ -937,8 +971,8 @@ export default function DashboardView({ onNavigate }: { onNavigate?: (tab: strin
             </div>
             <div className="p-5 overflow-y-auto flex-1">
               <div className="space-y-3">
-                {orderDetails.filter(od => od.Ma_hd_dat_mon === selectedOrderDetailsForModal.Ma_hd_dat_mon).length > 0 ? (
-                  orderDetails.filter(od => od.Ma_hd_dat_mon === selectedOrderDetailsForModal.Ma_hd_dat_mon).map((od, idx) => {
+                {orderDetails.filter(od => od.Ma_hd_dat_mon === latestOrder.Ma_hd_dat_mon).length > 0 ? (
+                  orderDetails.filter(od => od.Ma_hd_dat_mon === latestOrder.Ma_hd_dat_mon).map((od, idx) => {
                     const dish = dishes.find(d => d.Ma_mon === od.Ma_mon);
                     return (
                       <div key={idx} className="flex justify-between items-center py-2 border-b border-gray-100 last:border-0">
@@ -962,15 +996,38 @@ export default function DashboardView({ onNavigate }: { onNavigate?: (tab: strin
                 )}
               </div>
             </div>
-            <div className="p-4 bg-gray-50 border-t border-gray-150 flex justify-between items-center">
-              <span className="font-bold text-gray-600 uppercase text-xs">Tổng Thanh Toán:</span>
-              <span className="text-xl font-mono font-extrabold text-[#EE3124]">
-                {selectedOrderDetailsForModal.Tong_tien.toLocaleString()}đ
-              </span>
+            <div className="p-4 bg-gray-50 border-t border-gray-150 flex flex-wrap justify-between items-center gap-2">
+              <div>
+                <span className="font-bold text-gray-600 uppercase text-xs block">Tổng Thanh Toán:</span>
+                <span className="text-xl font-mono font-extrabold text-[#EE3124]">
+                  {latestOrder.Tong_tien.toLocaleString()}đ
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {latestOrder.Anh_hoa_don && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedInvoiceImage(latestOrder.Anh_hoa_don!);
+                      setSelectedInvoiceNumber(latestOrder.Ma_hd_dat_mon);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold cursor-pointer transition"
+                  >
+                    <Eye size={14} />
+                    <span>Xem hóa đơn</span>
+                  </button>
+                )}
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 text-xs font-bold cursor-pointer transition">
+                  <Upload size={14} />
+                  <span>{latestOrder.Anh_hoa_don ? 'Đổi ảnh HĐ' : 'Tải ảnh HĐ'}</span>
+                  <input type="file" accept="image/*" className="hidden" onChange={handleInvoiceUpload} />
+                </label>
+              </div>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -393,18 +393,33 @@ export default function KitchenKanban() {
                           referrerPolicy="no-referrer"
                         />
                       </div>
-                      <div className="space-y-1 py-0.5">
-                        <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
-                          <span className="px-2 py-0.5 bg-gray-50 border border-gray-200 text-gray-500 rounded-md text-[9px] font-bold uppercase tracking-wider">
-                            {dishCat}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider ${
-                            selectedDish.Trang_thai === DishStatus.CON_PHUC_VU
-                              ? 'bg-green-50 text-green-700 border border-green-100'
-                              : 'bg-amber-50 text-amber-700 border border-amber-100'
-                          }`}>
-                            {selectedDish.Trang_thai}
-                          </span>
+                      <div className="space-y-1 py-0.5 flex-1">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                            <span className="px-2 py-0.5 bg-gray-50 border border-gray-200 text-gray-500 rounded-md text-[9px] font-bold uppercase tracking-wider">
+                              {dishCat}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider ${
+                              selectedDish.Trang_thai === DishStatus.CON_PHUC_VU
+                                ? 'bg-green-50 text-green-700 border border-green-100'
+                                : 'bg-amber-50 text-amber-700 border border-amber-100'
+                            }`}>
+                              {selectedDish.Trang_thai}
+                            </span>
+                          </div>
+                          {selectedDish.Trang_thai !== DishStatus.NGUNG_PHUC_VU && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleDishStatus(selectedDish.Ma_mon, selectedDish.Trang_thai)}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                                selectedDish.Trang_thai === DishStatus.CON_PHUC_VU
+                                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                              }`}
+                            >
+                              {selectedDish.Trang_thai === DishStatus.CON_PHUC_VU ? 'Báo hết món' : 'Mở phục vụ lại'}
+                            </button>
+                          )}
                         </div>
                         <h3 className="text-base font-bold text-gray-850 leading-snug">
                           {niceDishName(selectedDish.Ten_mon)}

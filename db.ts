@@ -357,6 +357,7 @@ const defaultDbState: DatabaseSchema = {
 export class Database {
   private state: DatabaseSchema;
   private pool: mysql.Pool | null = null;
+  private inTransaction = false;
 
   constructor() {
     this.state = defaultDbState;
@@ -496,7 +497,7 @@ export class Database {
   }
 
   public get<K extends keyof DatabaseSchema>(table: K): DatabaseSchema[K] {
-    if (process.env.USE_MYSQL !== 'true') {
+    if (process.env.USE_MYSQL !== 'true' && !this.inTransaction) {
       this.state = this.read(); // Refresh memory state from disk for JSON mode
     }
     return this.state[table];
@@ -504,7 +505,8 @@ export class Database {
 
   public save<K extends keyof DatabaseSchema>(table: K, data: DatabaseSchema[K]) {
     this.state[table] = data as any;
-    
+    if (this.inTransaction) return;
+
     if (process.env.USE_MYSQL === 'true' && this.pool) {
       this.saveToMySql(table, data).catch(err => {
         console.error(`MySQL async save error on table ${table}:`, err);
@@ -514,9 +516,13 @@ export class Database {
     }
   }
 
-  // Transaction support helper
+  // Transaction support helper: defers disk/MySQL persistence until commit; rolls back state on false/error
   public runTransaction(callback: (db: Database) => boolean): boolean {
+    if (process.env.USE_MYSQL !== 'true') {
+      this.state = this.read();
+    }
     const backupState = JSON.parse(JSON.stringify(this.state));
+    this.inTransaction = true;
     try {
       const success = callback(this);
       if (success) {
@@ -541,6 +547,8 @@ export class Database {
       console.error('Transaction rolled back due to error:', e);
       this.state = backupState;
       return false;
+    } finally {
+      this.inTransaction = false;
     }
   }
 }
