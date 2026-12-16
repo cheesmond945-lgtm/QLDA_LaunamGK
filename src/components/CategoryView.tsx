@@ -17,7 +17,7 @@ export default function CategoryView() {
 
   // Form Fields
   const [name, setName] = useState('');
-  const [order, setOrder] = useState<number>(1);
+  const [order, setOrder] = useState<number | ''>(1);
   const [status, setStatus] = useState<'Hiển thị' | 'Ẩn'>('Hiển thị');
 
   const openAddModal = () => {
@@ -203,7 +203,11 @@ export default function CategoryView() {
                   min="1"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 font-mono font-bold"
                   value={order}
-                  onChange={e => setOrder(Number(e.target.value))}
+                  onChange={e => {
+                    const v = e.target.value.replace(/^0+(?=\d)/, '');
+                    if (v !== e.target.value) e.target.value = v;
+                    setOrder(v === '' ? '' : Number(v));
+                  }}
                 />
               </div>
 

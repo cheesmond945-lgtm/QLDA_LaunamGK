@@ -2,7 +2,7 @@
 import express from "express";
 import * as path2 from "path";
 import * as fs2 from "fs";
-import * as crypto2 from "crypto";
+import * as crypto3 from "crypto";
 
 // db.ts
 import * as fs from "fs";
@@ -191,6 +191,7 @@ var defaultDbState = {
 var Database = class {
   constructor() {
     this.pool = null;
+    this.inTransaction = false;
     this.state = defaultDbState;
   }
   async init() {
@@ -324,13 +325,14 @@ var Database = class {
     }
   }
   get(table) {
-    if (process.env.USE_MYSQL !== "true") {
+    if (process.env.USE_MYSQL !== "true" && !this.inTransaction) {
       this.state = this.read();
     }
     return this.state[table];
   }
   save(table, data) {
     this.state[table] = data;
+    if (this.inTransaction) return;
     if (process.env.USE_MYSQL === "true" && this.pool) {
       this.saveToMySql(table, data).catch((err) => {
         console.error(`MySQL async save error on table ${table}:`, err);
@@ -339,9 +341,13 @@ var Database = class {
       this.writeAtomic(this.state);
     }
   }
-  // Transaction support helper
+  // Transaction support helper: defers disk/MySQL persistence until commit; rolls back state on false/error
   runTransaction(callback) {
+    if (process.env.USE_MYSQL !== "true") {
+      this.state = this.read();
+    }
     const backupState = JSON.parse(JSON.stringify(this.state));
+    this.inTransaction = true;
     try {
       const success = callback(this);
       if (success) {
@@ -366,12 +372,65 @@ var Database = class {
       console.error("Transaction rolled back due to error:", e);
       this.state = backupState;
       return false;
+    } finally {
+      this.inTransaction = false;
     }
   }
 };
 var db = new Database();
 
+// cloudinary.ts
+import * as crypto2 from "crypto";
+function readConfig() {
+  const baseFolder = (process.env.CLOUDINARY_FOLDER || "lau-nam-gia-khanh").replace(/^\/+|\/+$/g, "");
+  const url = process.env.CLOUDINARY_URL;
+  if (url) {
+    const m = url.match(/^cloudinary:\/\/([^:]+):([^@]+)@(.+)$/);
+    if (m) return { apiKey: m[1], apiSecret: m[2], cloudName: m[3], baseFolder };
+  }
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  if (cloudName && apiKey && apiSecret) return { cloudName, apiKey, apiSecret, baseFolder };
+  return null;
+}
+function isCloudinaryEnabled() {
+  return readConfig() !== null;
+}
+function sign(params, apiSecret) {
+  const toSign = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join("&");
+  return crypto2.createHash("sha1").update(toSign + apiSecret).digest("hex");
+}
+async function uploadToCloudinary(dataUri, subFolder) {
+  const cfg = readConfig();
+  if (!cfg) throw new Error("Ch\u01B0a c\u1EA5u h\xECnh Cloudinary.");
+  const params = {
+    folder: `${cfg.baseFolder}/${subFolder}`,
+    timestamp: Math.floor(Date.now() / 1e3).toString()
+  };
+  const form = new FormData();
+  form.append("file", dataUri);
+  form.append("api_key", cfg.apiKey);
+  for (const [k, v] of Object.entries(params)) form.append(k, v);
+  form.append("signature", sign(params, cfg.apiSecret));
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/auto/upload`, {
+    method: "POST",
+    body: form
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.secure_url) {
+    throw new Error(json?.error?.message || `Cloudinary tr\u1EA3 v\u1EC1 l\u1ED7i ${res.status}`);
+  }
+  return json.secure_url;
+}
+async function storeImage(value, subFolder) {
+  if (typeof value !== "string" || !value.startsWith("data:")) return value;
+  if (!isCloudinaryEnabled()) return value;
+  return uploadToCloudinary(value, subFolder);
+}
+
 // server.ts
+var CLOUDINARY_ERROR = "Kh\xF4ng t\u1EA3i \u0111\u01B0\u1EE3c \u1EA3nh l\xEAn Cloudinary. Vui l\xF2ng th\u1EED l\u1EA1i.";
 var app = express();
 var PORT = process.env.PORT || 3001;
 app.use(express.json({ limit: "10mb" }));
@@ -522,7 +581,7 @@ app.post("/api/auth/login", (req, res) => {
       emp.password_hash = hashPassword(password);
       db.save("employees", employees);
     }
-    const token = crypto2.randomBytes(32).toString("hex");
+    const token = crypto3.randomBytes(32).toString("hex");
     authTokens.set(token, emp.id);
     logAction(emp.id, emp.name, "\u0110\u0103ng nh\u1EADp h\u1EC7 th\u1ED1ng", `Nh\xE2n vi\xEAn \u0111\u0103ng nh\u1EADp v\u1EDBi vai tr\xF2: ${emp.role}`);
     return res.json({ success: true, user: publicEmployee(emp), token });
@@ -905,10 +964,17 @@ function validateDishInput(body) {
   }
   return null;
 }
-app.post("/api/dishes", requireAuth("Qu\u1EA3n l\xFD"), (req, res) => {
-  const { category_id, price, description, image_url, operatorId, operatorName } = req.body;
+app.post("/api/dishes", requireAuth("Qu\u1EA3n l\xFD"), async (req, res) => {
+  const { category_id, price, description, operatorId, operatorName } = req.body;
   const err = validateDishInput(req.body);
   if (err) return res.status(400).json({ error: err });
+  let image_url;
+  try {
+    image_url = await storeImage(req.body.image_url, "mon-an");
+  } catch (e) {
+    console.error("[Cloudinary] \u1EA3nh m\xF3n:", e?.message);
+    return res.status(502).json({ error: CLOUDINARY_ERROR });
+  }
   const name = req.body.name.trim();
   const dishes = db.get("dishes");
   const maxDishId = dishes.reduce((max, d) => {
@@ -934,20 +1000,29 @@ app.post("/api/dishes", requireAuth("Qu\u1EA3n l\xFD"), (req, res) => {
   logAction(operatorId, operatorName, "Khai b\xE1o m\xF3n \u0103n", `T\u1EA1o m\xF3n m\u1EDBi "${name}" gi\xE1 ${newDish.price.toLocaleString("vi-VN")}\u0111`);
   return res.json({ success: true, dish: newDish, notice });
 });
-app.put("/api/dishes/:id", requireAuth("Qu\u1EA3n l\xFD"), (req, res) => {
+app.put("/api/dishes/:id", requireAuth("Qu\u1EA3n l\xFD"), async (req, res) => {
   const { id } = req.params;
-  const { category_id, price, description, image_url, status, operatorId, operatorName } = req.body;
+  const { category_id, price, description, status, operatorId, operatorName } = req.body;
   const err = validateDishInput(req.body);
   if (err) return res.status(400).json({ error: err });
-  const dishes = db.get("dishes");
-  const dishIdx = dishes.findIndex((d) => d.id === id);
-  if (dishIdx === -1) return res.status(404).json({ error: "Kh\xF4ng t\xECm th\u1EA5y m\xF3n \u0103n." });
-  if (status === "C\xF2n ph\u1EE5c v\u1EE5" && dishes[dishIdx].status !== "C\xF2n ph\u1EE5c v\u1EE5") {
+  if (db.get("dishes").findIndex((d) => d.id === id) === -1) return res.status(404).json({ error: "Kh\xF4ng t\xECm th\u1EA5y m\xF3n \u0103n." });
+  const current = db.get("dishes").find((d) => d.id === id);
+  if (status === "C\xF2n ph\u1EE5c v\u1EE5" && current.status !== "C\xF2n ph\u1EE5c v\u1EE5") {
     const recipes = db.get("recipe_items").filter((r) => r.dish_id === id);
     if (recipes.length === 0) {
       return res.status(400).json({ error: BR08_ERROR });
     }
   }
+  let image_url;
+  try {
+    image_url = await storeImage(req.body.image_url, "mon-an");
+  } catch (e) {
+    console.error("[Cloudinary] \u1EA3nh m\xF3n:", e?.message);
+    return res.status(502).json({ error: CLOUDINARY_ERROR });
+  }
+  const dishes = db.get("dishes");
+  const dishIdx = dishes.findIndex((d) => d.id === id);
+  if (dishIdx === -1) return res.status(404).json({ error: "Kh\xF4ng t\xECm th\u1EA5y m\xF3n \u0103n." });
   const name = req.body.name.trim();
   dishes[dishIdx] = {
     id,
@@ -1151,28 +1226,35 @@ app.put("/api/order-details/:id/status", requireAuth("B\u1EBFp", "Ph\u1EE5c v\u1
       });
     }
     const newTxList = [];
-    recipes.forEach((recipe) => {
-      const mIdx = materials.findIndex((m) => m.id === recipe.material_id);
-      if (mIdx !== -1) {
-        const consumed = roundQty(recipe.quantity * item.quantity);
-        materials[mIdx].stock_current = Math.max(0, roundQty(materials[mIdx].stock_current - consumed));
-        newTxList.push({
-          id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
-          material_id: recipe.material_id,
-          transaction_type: "XUAT",
-          quantity: consumed,
-          created_at: (/* @__PURE__ */ new Date()).toISOString(),
-          reference_id: item.order_id,
-          notes: `Kh\u1EA5u tr\u1EEB t\u1EF1 \u0111\u1ED9ng ch\u1EBF bi\u1EBFn chi ti\u1EBFt \u0111\u01A1n ${item.id}`
-        });
-      }
+    const committed = db.runTransaction(() => {
+      recipes.forEach((recipe) => {
+        const mIdx = materials.findIndex((m) => m.id === recipe.material_id);
+        if (mIdx !== -1) {
+          const consumed = roundQty(recipe.quantity * item.quantity);
+          materials[mIdx].stock_current = Math.max(0, roundQty(materials[mIdx].stock_current - consumed));
+          newTxList.push({
+            id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+            material_id: recipe.material_id,
+            transaction_type: "XUAT",
+            quantity: consumed,
+            created_at: (/* @__PURE__ */ new Date()).toISOString(),
+            reference_id: item.order_id,
+            notes: `Kh\u1EA5u tr\u1EEB t\u1EF1 \u0111\u1ED9ng ch\u1EBF bi\u1EBFn chi ti\u1EBFt \u0111\u01A1n ${item.id}`
+          });
+        }
+      });
+      item.item_status = status;
+      db.save("raw_materials", materials);
+      db.save("inventory_transactions", [...newTxList, ...transactions]);
+      db.save("order_details", orderDetails);
+      return true;
     });
-    db.save("raw_materials", materials);
-    db.save("inventory_transactions", [...newTxList, ...transactions]);
+    if (!committed) return res.status(500).json({ error: "L\u1ED7i giao d\u1ECBch tr\u1EEB kho khi nh\u1EADn n\u1EA5u." });
     logAction(operatorId || "system", operatorName || "B\u1EBFp", "Kh\u1EA5u tr\u1EEB kho t\u1EF1 \u0111\u1ED9ng", `\u0110\xE3 tr\u1EEB nguy\xEAn li\u1EC7u cho chi ti\u1EBFt m\xF3n ${item.dish_id} x${item.quantity} trong \u0111\u01A1n ${item.order_id}`);
+  } else {
+    item.item_status = status;
+    db.save("order_details", orderDetails);
   }
-  item.item_status = status;
-  db.save("order_details", orderDetails);
   setTimeout(() => {
     const latestDetails = db.get("order_details");
     const siblings = latestDetails.filter((od) => od.order_id === item.order_id);
@@ -1252,13 +1334,25 @@ app.post("/api/order-details/:id/cancel", (req, res) => {
   logAction(operatorId || "guest", operatorName || "Kh\xE1ch h\xE0ng", "H\u1EE7y m\xF3n \u0103n", `\u0110\xE3 h\u1EE7y m\xF3n \u0103n trong \u0111\u01A1n ${item.order_id}: chi ti\u1EBFt ${item.id}${reason ? `. L\xFD do: ${reason}` : ""}`);
   return res.json({ success: true });
 });
-app.post("/api/orders/:id/invoice", requireAuth("L\u1EC5 t\xE2n"), (req, res) => {
+app.post("/api/orders/:id/invoice", requireAuth("L\u1EC5 t\xE2n"), async (req, res) => {
   const { id } = req.params;
   const { imageBase64, operatorId, operatorName } = req.body;
+  if (!db.get("orders").some((o) => o.id === id)) return res.status(404).json({ error: "Kh\xF4ng t\xECm th\u1EA5y h\xF3a \u0111\u01A1n." });
+  if (typeof imageBase64 !== "string" || !imageBase64) return res.status(400).json({ error: "Vui l\xF2ng ch\u1ECDn \u1EA3nh h\xF3a \u0111\u01A1n." });
+  if (imageBase64.startsWith("data:") && !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(imageBase64)) {
+    return res.status(400).json({ error: "\u1EA2nh h\xF3a \u0111\u01A1n ph\u1EA3i l\xE0 file \u1EA3nh (PNG, JPG, WEBP, GIF)." });
+  }
+  let stored;
+  try {
+    stored = await storeImage(imageBase64, "hoa-don");
+  } catch (e) {
+    console.error("[Cloudinary] \u1EA3nh h\xF3a \u0111\u01A1n:", e?.message);
+    return res.status(502).json({ error: CLOUDINARY_ERROR });
+  }
   const orders = db.get("orders");
   const oIdx = orders.findIndex((o) => o.id === id);
   if (oIdx === -1) return res.status(404).json({ error: "Kh\xF4ng t\xECm th\u1EA5y h\xF3a \u0111\u01A1n." });
-  orders[oIdx].invoice_image = imageBase64;
+  orders[oIdx].invoice_image = stored;
   db.save("orders", orders);
   logAction(operatorId || "system", operatorName || "Nh\xE2n vi\xEAn", "C\u1EADp nh\u1EADt h\xF3a \u0111\u01A1n", `T\u1EA3i \u1EA3nh h\xF3a \u0111\u01A1n thanh to\xE1n cho \u0111\u01A1n ${id}`);
   return res.json({ success: true });
@@ -1373,7 +1467,7 @@ app.post("/api/materials/:id/adjust", requireAuth("Kho"), (req, res) => {
 app.get("/api/import-receipts", requireAuth("Kho"), (req, res) => {
   return res.json(db.get("import_receipts"));
 });
-app.post("/api/import-receipts", requireAuth("Kho"), (req, res) => {
+app.post("/api/import-receipts", requireAuth("Kho"), async (req, res) => {
   const { shipperName, notes, receiptImage, items, employeeId, employeeName } = req.body;
   if (!shipperName || !String(shipperName).trim()) return res.status(400).json({ error: "Thi\u1EBFu t\xEAn ng\u01B0\u1EDDi giao h\xE0ng." });
   if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: "Vui l\xF2ng nh\u1EADp danh m\u1EE5c nguy\xEAn li\u1EC7u nh\u1EADn." });
@@ -1383,26 +1477,36 @@ app.post("/api/import-receipts", requireAuth("Kho"), (req, res) => {
   if (typeof receiptImage === "string" && receiptImage.startsWith("data:") && !/^data:(image\/(png|jpe?g|webp|gif)|application\/pdf);base64,/i.test(receiptImage)) {
     return res.status(400).json({ error: "Ch\u1EE9ng t\u1EEB nh\u1EADp kho ph\u1EA3i l\xE0 \u1EA3nh (PNG, JPG, WEBP, GIF) ho\u1EB7c PDF." });
   }
-  const allMaterials = db.get("raw_materials");
-  for (const it of items) {
-    const mat = allMaterials.find((m) => m.id === it.materialId);
-    if (!mat) return res.status(400).json({ error: `Nguy\xEAn li\u1EC7u ${it.materialId} kh\xF4ng t\u1ED3n t\u1EA1i.` });
-    if (mat.status === "Ng\u1EEBng ho\u1EA1t \u0111\u1ED9ng") return res.status(400).json({ error: `Nguy\xEAn li\u1EC7u "${mat.name}" \u0111\xE3 ng\u1EEBng s\u1EED d\u1EE5ng, kh\xF4ng th\u1EC3 nh\u1EADp kho.` });
-    const q = Number(it.quantity);
-    const price = Number(it.price || 0);
-    if (!Number.isFinite(q) || q < 0) {
-      return res.status(400).json({ error: "S\u1ED1 l\u01B0\u1EE3ng th\u1EF1c nh\u1EADn kh\xF4ng \u0111\u01B0\u1EE3c l\xE0 s\u1ED1 \xE2m (BR06)." });
+  const validateItems = () => {
+    const allMaterials = db.get("raw_materials");
+    for (const it of items) {
+      const mat = allMaterials.find((m) => m.id === it.materialId);
+      if (!mat) return `Nguy\xEAn li\u1EC7u ${it.materialId} kh\xF4ng t\u1ED3n t\u1EA1i.`;
+      if (mat.status === "Ng\u1EEBng ho\u1EA1t \u0111\u1ED9ng") return `Nguy\xEAn li\u1EC7u "${mat.name}" \u0111\xE3 ng\u1EEBng s\u1EED d\u1EE5ng, kh\xF4ng th\u1EC3 nh\u1EADp kho.`;
+      const q = Number(it.quantity);
+      const price = Number(it.price || 0);
+      if (!Number.isFinite(q) || q < 0) return "S\u1ED1 l\u01B0\u1EE3ng th\u1EF1c nh\u1EADn kh\xF4ng \u0111\u01B0\u1EE3c l\xE0 s\u1ED1 \xE2m (BR06).";
+      if (!Number.isFinite(price) || price < 0) return `\u0110\u01A1n gi\xE1 nh\u1EADp c\u1EE7a "${mat.name}" kh\xF4ng h\u1EE3p l\u1EC7.`;
+      if (q === 0 && (!notes || notes.trim() === "")) {
+        return `Nguy\xEAn li\u1EC7u "${mat.name}" c\xF3 s\u1ED1 l\u01B0\u1EE3ng nh\u1EADn b\u1EB1ng 0. B\u1EA1n ph\u1EA3i ghi ch\xFA th\xEDch l\xFD do khuy\u1EBFt v\u1EADt t\u01B0 (BR06).`;
+      }
+      if (mat.stock_max && roundQty(mat.stock_current + q) > mat.stock_max) {
+        return `Nh\u1EADp ${q.toLocaleString("vi-VN")} ${mat.unit} "${mat.name}" s\u1EBD l\xE0m t\u1ED3n kho (${roundQty(mat.stock_current + q).toLocaleString("vi-VN")}) v\u01B0\u1EE3t m\u1EE9c t\u1ED3n t\u1ED1i \u0111a ${mat.stock_max.toLocaleString("vi-VN")} ${mat.unit}. Ch\u1EC9 nh\u1EADp \u0111\u01B0\u1EE3c t\u1ED1i \u0111a ${roundQty(mat.stock_max - mat.stock_current).toLocaleString("vi-VN")} ${mat.unit}.`;
+      }
     }
-    if (!Number.isFinite(price) || price < 0) {
-      return res.status(400).json({ error: `\u0110\u01A1n gi\xE1 nh\u1EADp c\u1EE7a "${mat.name}" kh\xF4ng h\u1EE3p l\u1EC7.` });
-    }
-    if (q === 0 && (!notes || notes.trim() === "")) {
-      return res.status(400).json({ error: `Nguy\xEAn li\u1EC7u "${mat.name}" c\xF3 s\u1ED1 l\u01B0\u1EE3ng nh\u1EADn b\u1EB1ng 0. B\u1EA1n ph\u1EA3i ghi ch\xFA th\xEDch l\xFD do khuy\u1EBFt v\u1EADt t\u01B0 (BR06).` });
-    }
-    if (mat.stock_max && roundQty(mat.stock_current + q) > mat.stock_max) {
-      return res.status(400).json({ error: `Nh\u1EADp ${q.toLocaleString("vi-VN")} ${mat.unit} "${mat.name}" s\u1EBD l\xE0m t\u1ED3n kho (${roundQty(mat.stock_current + q).toLocaleString("vi-VN")}) v\u01B0\u1EE3t m\u1EE9c t\u1ED3n t\u1ED1i \u0111a ${mat.stock_max.toLocaleString("vi-VN")} ${mat.unit}. Ch\u1EC9 nh\u1EADp \u0111\u01B0\u1EE3c t\u1ED1i \u0111a ${roundQty(mat.stock_max - mat.stock_current).toLocaleString("vi-VN")} ${mat.unit}.` });
-    }
+    return null;
+  };
+  const itemError = validateItems();
+  if (itemError) return res.status(400).json({ error: itemError });
+  let storedReceipt;
+  try {
+    storedReceipt = await storeImage(receiptImage, "chung-tu-nhap-kho");
+  } catch (e) {
+    console.error("[Cloudinary] ch\u1EE9ng t\u1EEB nh\u1EADp kho:", e?.message);
+    return res.status(502).json({ error: CLOUDINARY_ERROR });
   }
+  const itemError2 = validateItems();
+  if (itemError2) return res.status(400).json({ error: itemError2 });
   const receiptId = `bb_${Date.now().toString().slice(-6)}`;
   let totalValue = 0;
   const receiptDetails = items.map((it) => {
@@ -1422,30 +1526,34 @@ app.post("/api/import-receipts", requireAuth("Kho"), (req, res) => {
     shipper_name: String(shipperName).trim(),
     notes: notes || "Nh\u1EADp kho t\u1EEB nh\xE0 cung c\u1EA5p",
     total_value: totalValue,
-    receipt_image: receiptImage
+    receipt_image: storedReceipt
   };
-  db.save("import_receipts", [newReceipt, ...db.get("import_receipts")]);
-  db.save("import_receipt_details", [...receiptDetails, ...db.get("import_receipt_details")]);
-  const materials = db.get("raw_materials");
-  const transactions = db.get("inventory_transactions");
-  const newTxList = [];
-  items.forEach((it) => {
-    const mIdx = materials.findIndex((m) => m.id === it.materialId);
-    if (mIdx !== -1) {
-      materials[mIdx].stock_current = roundQty(materials[mIdx].stock_current + Number(it.quantity));
-      newTxList.push({
-        id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
-        material_id: it.materialId,
-        transaction_type: "NHAP",
-        quantity: Number(it.quantity),
-        created_at: (/* @__PURE__ */ new Date()).toISOString(),
-        reference_id: receiptId,
-        notes: `Nh\u1EADp kho theo bi\xEAn b\u1EA3n ${receiptId}`
-      });
-    }
+  const committed = db.runTransaction(() => {
+    db.save("import_receipts", [newReceipt, ...db.get("import_receipts")]);
+    db.save("import_receipt_details", [...receiptDetails, ...db.get("import_receipt_details")]);
+    const materials = db.get("raw_materials");
+    const transactions = db.get("inventory_transactions");
+    const newTxList = [];
+    items.forEach((it) => {
+      const mIdx = materials.findIndex((m) => m.id === it.materialId);
+      if (mIdx !== -1) {
+        materials[mIdx].stock_current = roundQty(materials[mIdx].stock_current + Number(it.quantity));
+        newTxList.push({
+          id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+          material_id: it.materialId,
+          transaction_type: "NHAP",
+          quantity: Number(it.quantity),
+          created_at: (/* @__PURE__ */ new Date()).toISOString(),
+          reference_id: receiptId,
+          notes: `Nh\u1EADp kho theo bi\xEAn b\u1EA3n ${receiptId}`
+        });
+      }
+    });
+    db.save("raw_materials", materials);
+    db.save("inventory_transactions", [...newTxList, ...transactions]);
+    return true;
   });
-  db.save("raw_materials", materials);
-  db.save("inventory_transactions", [...newTxList, ...transactions]);
+  if (!committed) return res.status(500).json({ error: "L\u1ED7i giao d\u1ECBch l\u01B0u bi\xEAn b\u1EA3n nh\u1EADp kho." });
   logAction(employeeId, employeeName, "Bi\xEAn b\u1EA3n nh\u1EADp h\xE0ng", `T\u1EA1o bi\xEAn b\u1EA3n nh\u1EADp h\xE0ng ${receiptId} (ng\u01B0\u1EDDi giao: ${String(shipperName).trim()}), t\u1ED5ng c\u1ED9ng tr\u1ECB gi\xE1: ${totalValue.toLocaleString("vi-VN")}\u0111 (BR07)`);
   return res.json({ success: true, receipt: newReceipt });
 });
@@ -1632,6 +1740,7 @@ if (fs2.existsSync(distPath)) {
 db.init().then(() => {
   app.listen(PORT, () => {
     console.log(`Express API Server running on port ${PORT}`);
+    console.log(isCloudinaryEnabled() ? "[Cloudinary] \u0110\xE3 b\u1EADt: \u1EA3nh m\xF3n/h\xF3a \u0111\u01A1n/ch\u1EE9ng t\u1EEB \u0111\u01B0\u1EE3c l\u01B0u tr\xEAn Cloudinary." : "[Cloudinary] Ch\u01B0a c\u1EA5u h\xECnh (.env) -> \u1EA3nh v\u1EABn l\u01B0u d\u1EA1ng base64 trong database.");
   });
 }).catch((err) => {
   console.error("Failed to initialize database:", err);

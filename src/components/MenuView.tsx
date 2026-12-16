@@ -138,7 +138,7 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
             id="search-dish-input"
             type="text"
             className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 text-sm bg-gray-50/50"
-            placeholder="Tìm kiếm kiếm tên món ăn..."
+            placeholder="Tìm kiếm tên món ăn..."
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
           />
@@ -309,7 +309,7 @@ export default function MenuView({ onSelectRecipe }: { onSelectRecipe: (dishId: 
                     min="0"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-right font-mono font-bold"
                     value={price}
-                    onChange={e => setPrice(e.target.value === '' ? ('' as any) : Number(e.target.value))}
+                    onChange={e => { const v = e.target.value.replace(/^0+(?=\d)/, ''); if (v !== e.target.value) e.target.value = v; setPrice(v === '' ? ('' as any) : Number(v)); }}
                   />
                 </div>
                 <div>

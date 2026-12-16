@@ -87,7 +87,23 @@ Mật khẩu của tất cả tài khoản: **`123456`**. Màn đăng nhập cũ
 
 Muốn quay lại dùng file JSON thì đặt `USE_MYSQL=false` trong `.env` hoặc xoá file `.env`.
 
-## 8. Lỗi thường gặp
+## 8. Lưu ảnh trên Cloudinary (không bắt buộc)
+
+Ảnh món ăn, ảnh hóa đơn thanh toán và chứng từ nhập kho (ảnh/PDF) được server tải lên Cloudinary, database chỉ lưu đường link ảnh.
+
+1. Đăng nhập [Cloudinary Console](https://console.cloudinary.com/) → **Dashboard** → lấy `Cloud name`, `API Key`, `API Secret`.
+2. Thêm vào file `.env` (nếu chưa có thì tạo mới; nếu copy từ `.env.example` mà không dùng MySQL thì sửa `USE_MYSQL=false`):
+   ```env
+   CLOUDINARY_CLOUD_NAME=ten_cloud
+   CLOUDINARY_API_KEY=123456789012345
+   CLOUDINARY_API_SECRET=chuoi_bi_mat
+   ```
+   Hoặc 1 dòng: `CLOUDINARY_URL=cloudinary://<api_key>:<api_secret>@<cloud_name>`
+3. Chạy lại `npm run server`. Thấy dòng `[Cloudinary] Đã bật…` là đã dùng Cloudinary; ảnh nằm trong thư mục `lau-nam-gia-khanh/` (`mon-an`, `hoa-don`, `chung-tu-nhap-kho`).
+
+Không cấu hình thì app vẫn chạy bình thường, ảnh lưu dạng base64 trong database như trước. **Không commit file `.env`** (đã có trong `.gitignore`) vì chứa API Secret.
+
+## 9. Lỗi thường gặp
 
 | Hiện tượng | Cách xử lý |
 |---|---|

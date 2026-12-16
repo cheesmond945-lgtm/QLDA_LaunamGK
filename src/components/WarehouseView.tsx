@@ -723,7 +723,7 @@ export default function WarehouseView() {
                             placeholder="0"
                             className={`w-full px-3 py-2 bg-white border rounded-xl text-sm font-bold tabular-nums text-center outline-none ${row.error?.quantity ? 'border-red-500 focus:ring-1 focus:ring-red-500' : 'border-gray-200 focus:border-[#EE3124]'}`}
                             value={row.quantity}
-                            onChange={(e) => handleRowChange(row.id, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
+                            onChange={(e) => { const v = e.target.value.replace(/^0+(?=\d)/, ''); if (v !== e.target.value) e.target.value = v; handleRowChange(row.id, 'quantity', v === '' ? '' : Number(v)); }}
                             onKeyDown={(e) => {
                               if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault();
                             }}
@@ -739,7 +739,7 @@ export default function WarehouseView() {
                             placeholder="0"
                             className={`w-full px-3 py-2 bg-white border rounded-xl text-sm font-bold tabular-nums text-center outline-none ${row.error?.newMinStock ? 'border-red-500 focus:ring-1 focus:ring-red-500' : 'border-gray-200 focus:border-[#EE3124]'}`}
                             value={row.newMinStock}
-                            onChange={(e) => handleRowChange(row.id, 'newMinStock', e.target.value === '' ? '' : Number(e.target.value))}
+                            onChange={(e) => { const v = e.target.value.replace(/^0+(?=\d)/, ''); if (v !== e.target.value) e.target.value = v; handleRowChange(row.id, 'newMinStock', v === '' ? '' : Number(v)); }}
                             onKeyDown={(e) => {
                               if (['e', 'E', '-', '+'].includes(e.key)) e.preventDefault();
                             }}
@@ -756,7 +756,7 @@ export default function WarehouseView() {
                             placeholder="0"
                             className={`w-full px-3 py-2 bg-white border rounded-xl text-sm font-bold tabular-nums text-center outline-none ${row.error?.price ? 'border-red-500 focus:ring-1 focus:ring-red-500' : 'border-gray-200 focus:border-[#EE3124]'}`}
                             value={row.price}
-                            onChange={(e) => handleRowChange(row.id, 'price', e.target.value === '' ? '' : Number(e.target.value))}
+                            onChange={(e) => { const v = e.target.value.replace(/^0+(?=\d)/, ''); if (v !== e.target.value) e.target.value = v; handleRowChange(row.id, 'price', v === '' ? '' : Number(v)); }}
                             onKeyDown={(e) => {
                               if (['e', 'E', '+', '-'].includes(e.key)) e.preventDefault();
                             }}

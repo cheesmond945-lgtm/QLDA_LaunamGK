@@ -348,8 +348,13 @@ export default function RecipeView({ dishId, onBack }: { dishId: string; onBack:
                             min="0"
                             step="any"
                             className="px-2 py-1 border border-gray-200 rounded-lg w-20 text-center font-mono font-bold bg-gray-50 focus:bg-white"
-                            value={row.amount}
-                            onChange={e => updateRow(index, { amount: Number(e.target.value) })}
+                            value={Number.isNaN(row.amount) ? '' : row.amount}
+                            onChange={e => {
+                              const v = e.target.value.replace(/^0+(?=\d)/, '');
+                              if (v !== e.target.value) e.target.value = v;
+                              // để trống -> NaN (hiển thị rỗng, bị chặn khi lưu vì không hợp lệ)
+                              updateRow(index, { amount: v === '' ? NaN : Number(v) });
+                            }}
                           />
                         )}
                       </td>

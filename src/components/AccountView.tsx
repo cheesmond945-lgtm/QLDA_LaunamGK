@@ -144,7 +144,7 @@ export default function AccountView() {
             id="search-employee-input"
             type="text"
             className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 text-sm bg-gray-50/50"
-            placeholder="Tìm kiếm kiếm tên, SĐT, username..."
+            placeholder="Tìm kiếm tên, SĐT, username..."
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
           />

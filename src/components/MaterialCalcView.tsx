@@ -77,7 +77,9 @@ const WEEKDAY_NAMES = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5
 
 export default function MaterialCalcView() {
   const { materials, recipes, dishes, orders, orderDetails, sessions } = useRestaurantStore();
-  const [guestCount, setGuestCount] = useState<number>(100);
+  // Giữ chuỗi người dùng gõ (cho phép để trống) để không bị hiện "0200" khi xóa rồi gõ lại
+  const [guestInput, setGuestInput] = useState<string>('100');
+  const guestCount = Number(guestInput) || 0;
   const [date, setDate] = useState<string>(() => toLocalDateStr(new Date()));
   const [hasForecast, setHasForecast] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -394,9 +396,9 @@ export default function MaterialCalcView() {
               max="2000"
               className="w-full px-4 py-2.5 bg-[#FAF9F6] border border-gray-200 focus:border-[#EE3124] focus:ring-1 focus:ring-[#EE3124] rounded-lg font-mono font-bold text-gray-800 outline-none transition-all"
               placeholder="Nhập số khách, ví dụ: 150"
-              value={guestCount}
+              value={guestInput}
               onChange={e => {
-                setGuestCount(Number(e.target.value));
+                setGuestInput(e.target.value.replace(/^0+(?=\d)/, ''));
                 setHasForecast(false);
               }}
             />

@@ -3,6 +3,9 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as crypto from 'crypto';
 import { db, hashPassword, verifyPassword, isLegacyHash, Employee, TableSession, DiningTable, Customer, Order, OrderDetail, Category, Dish, RawMaterial, ImportReceipt, ImportReceiptDetail, TableReservation, InventoryTransaction, SystemLog } from './db';
+import { storeImage, isCloudinaryEnabled } from './cloudinary';
+
+const CLOUDINARY_ERROR = 'Không tải được ảnh lên Cloudinary. Vui lòng thử lại.';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -675,10 +678,17 @@ function validateDishInput(body: any): string | null {
   return null;
 }
 
-app.post('/api/dishes', requireAuth('Quản lý'), (req, res) => {
-  const { category_id, price, description, image_url, operatorId, operatorName } = req.body;
+app.post('/api/dishes', requireAuth('Quản lý'), async (req, res) => {
+  const { category_id, price, description, operatorId, operatorName } = req.body;
   const err = validateDishInput(req.body);
   if (err) return res.status(400).json({ error: err });
+  let image_url: any;
+  try {
+    image_url = await storeImage(req.body.image_url, 'mon-an');
+  } catch (e: any) {
+    console.error('[Cloudinary] ảnh món:', e?.message);
+    return res.status(502).json({ error: CLOUDINARY_ERROR });
+  }
 
   const name = req.body.name.trim();
   const dishes = db.get('dishes');
@@ -708,24 +718,36 @@ app.post('/api/dishes', requireAuth('Quản lý'), (req, res) => {
   return res.json({ success: true, dish: newDish, notice });
 });
 
-app.put('/api/dishes/:id', requireAuth('Quản lý'), (req, res) => {
+app.put('/api/dishes/:id', requireAuth('Quản lý'), async (req, res) => {
   const { id } = req.params;
-  const { category_id, price, description, image_url, status, operatorId, operatorName } = req.body;
+  const { category_id, price, description, status, operatorId, operatorName } = req.body;
 
   const err = validateDishInput(req.body);
   if (err) return res.status(400).json({ error: err });
 
-  const dishes = db.get('dishes');
-  const dishIdx = dishes.findIndex(d => d.id === id);
-  if (dishIdx === -1) return res.status(404).json({ error: 'Không tìm thấy món ăn.' });
+  if (db.get('dishes').findIndex(d => d.id === id) === -1) return res.status(404).json({ error: 'Không tìm thấy món ăn.' });
 
   // BR08: chỉ kiểm tra khi CHUYỂN sang "Còn phục vụ" (đổi ảnh/tên của món đang bán không bị chặn)
-  if (status === 'Còn phục vụ' && dishes[dishIdx].status !== 'Còn phục vụ') {
+  const current = db.get('dishes').find(d => d.id === id)!;
+  if (status === 'Còn phục vụ' && current.status !== 'Còn phục vụ') {
     const recipes = db.get('recipe_items').filter(r => r.dish_id === id);
     if (recipes.length === 0) {
       return res.status(400).json({ error: BR08_ERROR });
     }
   }
+
+  let image_url: any;
+  try {
+    image_url = await storeImage(req.body.image_url, 'mon-an');
+  } catch (e: any) {
+    console.error('[Cloudinary] ảnh món:', e?.message);
+    return res.status(502).json({ error: CLOUDINARY_ERROR });
+  }
+
+  // đọc lại sau khi chờ tải ảnh để không ghi đè thay đổi khác vừa xảy ra
+  const dishes = db.get('dishes');
+  const dishIdx = dishes.findIndex(d => d.id === id);
+  if (dishIdx === -1) return res.status(404).json({ error: 'Không tìm thấy món ăn.' });
 
   const name = req.body.name.trim();
   dishes[dishIdx] = {
@@ -1110,15 +1132,29 @@ app.post('/api/order-details/:id/cancel', (req, res) => {
   return res.json({ success: true });
 });
 
-app.post('/api/orders/:id/invoice', requireAuth('Lễ tân'), (req, res) => {
+app.post('/api/orders/:id/invoice', requireAuth('Lễ tân'), async (req, res) => {
   const { id } = req.params;
   const { imageBase64, operatorId, operatorName } = req.body;
+
+  if (!db.get('orders').some(o => o.id === id)) return res.status(404).json({ error: 'Không tìm thấy hóa đơn.' });
+  if (typeof imageBase64 !== 'string' || !imageBase64) return res.status(400).json({ error: 'Vui lòng chọn ảnh hóa đơn.' });
+  if (imageBase64.startsWith('data:') && !/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(imageBase64)) {
+    return res.status(400).json({ error: 'Ảnh hóa đơn phải là file ảnh (PNG, JPG, WEBP, GIF).' });
+  }
+
+  let stored: any;
+  try {
+    stored = await storeImage(imageBase64, 'hoa-don');
+  } catch (e: any) {
+    console.error('[Cloudinary] ảnh hóa đơn:', e?.message);
+    return res.status(502).json({ error: CLOUDINARY_ERROR });
+  }
 
   const orders = db.get('orders');
   const oIdx = orders.findIndex(o => o.id === id);
   if (oIdx === -1) return res.status(404).json({ error: 'Không tìm thấy hóa đơn.' });
 
-  orders[oIdx].invoice_image = imageBase64;
+  orders[oIdx].invoice_image = stored;
   db.save('orders', orders);
 
   logAction(operatorId || 'system', operatorName || 'Nhân viên', 'Cập nhật hóa đơn', `Tải ảnh hóa đơn thanh toán cho đơn ${id}`);
@@ -1258,7 +1294,7 @@ app.get('/api/import-receipts', requireAuth('Kho'), (req, res) => {
   return res.json(db.get('import_receipts'));
 });
 
-app.post('/api/import-receipts', requireAuth('Kho'), (req, res) => {
+app.post('/api/import-receipts', requireAuth('Kho'), async (req, res) => {
   const { shipperName, notes, receiptImage, items, employeeId, employeeName } = req.body;
   // items: { materialId: string, quantity: number, price: number }[]
 
@@ -1272,26 +1308,39 @@ app.post('/api/import-receipts', requireAuth('Kho'), (req, res) => {
   }
 
   // BR06: Check non-negative quantity. If zero quantity, notes must exist.
-  const allMaterials = db.get('raw_materials');
-  for (const it of items) {
-    const mat = allMaterials.find(m => m.id === it.materialId);
-    if (!mat) return res.status(400).json({ error: `Nguyên liệu ${it.materialId} không tồn tại.` });
-    if (mat.status === 'Ngừng hoạt động') return res.status(400).json({ error: `Nguyên liệu "${mat.name}" đã ngừng sử dụng, không thể nhập kho.` });
-    const q = Number(it.quantity);
-    const price = Number(it.price || 0);
-    if (!Number.isFinite(q) || q < 0) {
-      return res.status(400).json({ error: 'Số lượng thực nhận không được là số âm (BR06).' });
+  const validateItems = (): string | null => {
+    const allMaterials = db.get('raw_materials');
+    for (const it of items) {
+      const mat = allMaterials.find(m => m.id === it.materialId);
+      if (!mat) return `Nguyên liệu ${it.materialId} không tồn tại.`;
+      if (mat.status === 'Ngừng hoạt động') return `Nguyên liệu "${mat.name}" đã ngừng sử dụng, không thể nhập kho.`;
+      const q = Number(it.quantity);
+      const price = Number(it.price || 0);
+      if (!Number.isFinite(q) || q < 0) return 'Số lượng thực nhận không được là số âm (BR06).';
+      if (!Number.isFinite(price) || price < 0) return `Đơn giá nhập của "${mat.name}" không hợp lệ.`;
+      if (q === 0 && (!notes || notes.trim() === '')) {
+        return `Nguyên liệu "${mat.name}" có số lượng nhận bằng 0. Bạn phải ghi chú thích lý do khuyết vật tư (BR06).`;
+      }
+      if (mat.stock_max && roundQty(mat.stock_current + q) > mat.stock_max) {
+        return `Nhập ${q.toLocaleString('vi-VN')} ${mat.unit} "${mat.name}" sẽ làm tồn kho (${roundQty(mat.stock_current + q).toLocaleString('vi-VN')}) vượt mức tồn tối đa ${mat.stock_max.toLocaleString('vi-VN')} ${mat.unit}. Chỉ nhập được tối đa ${roundQty(mat.stock_max - mat.stock_current).toLocaleString('vi-VN')} ${mat.unit}.`;
+      }
     }
-    if (!Number.isFinite(price) || price < 0) {
-      return res.status(400).json({ error: `Đơn giá nhập của "${mat.name}" không hợp lệ.` });
-    }
-    if (q === 0 && (!notes || notes.trim() === '')) {
-      return res.status(400).json({ error: `Nguyên liệu "${mat.name}" có số lượng nhận bằng 0. Bạn phải ghi chú thích lý do khuyết vật tư (BR06).` });
-    }
-    if (mat.stock_max && roundQty(mat.stock_current + q) > mat.stock_max) {
-      return res.status(400).json({ error: `Nhập ${q.toLocaleString('vi-VN')} ${mat.unit} "${mat.name}" sẽ làm tồn kho (${roundQty(mat.stock_current + q).toLocaleString('vi-VN')}) vượt mức tồn tối đa ${mat.stock_max.toLocaleString('vi-VN')} ${mat.unit}. Chỉ nhập được tối đa ${roundQty(mat.stock_max - mat.stock_current).toLocaleString('vi-VN')} ${mat.unit}.` });
-    }
+    return null;
+  };
+  const itemError = validateItems();
+  if (itemError) return res.status(400).json({ error: itemError });
+
+  // Chứng từ (ảnh/PDF) -> Cloudinary; chỉ tải lên sau khi dữ liệu đã hợp lệ
+  let storedReceipt: any;
+  try {
+    storedReceipt = await storeImage(receiptImage, 'chung-tu-nhap-kho');
+  } catch (e: any) {
+    console.error('[Cloudinary] chứng từ nhập kho:', e?.message);
+    return res.status(502).json({ error: CLOUDINARY_ERROR });
   }
+  // kiểm tra lại tồn kho vì trong lúc chờ tải lên có thể có phiếu khác vừa được ghi
+  const itemError2 = validateItems();
+  if (itemError2) return res.status(400).json({ error: itemError2 });
 
   const receiptId = `bb_${Date.now().toString().slice(-6)}`;
   let totalValue = 0;
@@ -1314,7 +1363,7 @@ app.post('/api/import-receipts', requireAuth('Kho'), (req, res) => {
     shipper_name: String(shipperName).trim(),
     notes: notes || 'Nhập kho từ nhà cung cấp',
     total_value: totalValue,
-    receipt_image: receiptImage
+    receipt_image: storedReceipt
   };
 
   const committed = db.runTransaction(() => {
@@ -1583,6 +1632,9 @@ if (fs.existsSync(distPath)) {
 db.init().then(() => {
   app.listen(PORT, () => {
     console.log(`Express API Server running on port ${PORT}`);
+    console.log(isCloudinaryEnabled()
+      ? '[Cloudinary] Đã bật: ảnh món/hóa đơn/chứng từ được lưu trên Cloudinary.'
+      : '[Cloudinary] Chưa cấu hình (.env) -> ảnh vẫn lưu dạng base64 trong database.');
   });
 }).catch(err => {
   console.error('Failed to initialize database:', err);
